@@ -28,12 +28,6 @@ public class RegisterRequest
     [Required(ErrorMessage = "Password is required.")]
     [StringLength(100, MinimumLength = 8, ErrorMessage = "Password must be at least 8 characters long.")]
     public string Password { get; set; } = string.Empty;
-
-    /// <summary>
-    /// Account role: Customer, Restaurant, or Courier (defaults to Customer).
-    /// </summary>
-    /// <example>Customer</example>
-    public string? Role { get; set; }
 }
 
 public record UserResponse(

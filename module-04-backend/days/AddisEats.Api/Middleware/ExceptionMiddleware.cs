@@ -22,11 +22,42 @@ public class ExceptionMiddleware
         {
             await _next(context);
         }
+        catch (BadHttpRequestException ex)
+        {
+            _logger.LogWarning("Bad HTTP request caught by middleware: {StatusCode} {Message}", ex.StatusCode, ex.Message);
+            await HandleBadHttpRequestAsync(context, ex);
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Unhandled exception caught by middleware: {Message}", ex.Message);
             await HandleExceptionAsync(context, ex);
         }
+    }
+
+    private static Task HandleBadHttpRequestAsync(HttpContext context, BadHttpRequestException exception)
+    {
+        context.Response.ContentType = "application/problem+json";
+        context.Response.StatusCode = exception.StatusCode;
+
+        var isPayloadTooLarge = exception.StatusCode == StatusCodes.Status413PayloadTooLarge;
+        var problemDetails = new ProblemDetails
+        {
+            Type = isPayloadTooLarge
+                ? "https://addiseats.et/errors/payload-too-large"
+                : "https://addiseats.et/errors/bad-request",
+            Title = isPayloadTooLarge ? "PAYLOAD_TOO_LARGE" : "BAD_REQUEST",
+            Status = exception.StatusCode,
+            Detail = exception.Message,
+            Instance = context.Request.Path
+        };
+
+        var options = new JsonSerializerOptions
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+        };
+
+        var json = JsonSerializer.Serialize(problemDetails, options);
+        return context.Response.WriteAsync(json);
     }
 
     private static Task HandleExceptionAsync(HttpContext context, Exception exception)

@@ -36,17 +36,11 @@ public class AuthService : IAuthService
 
     public Result<UserResponse> Register(RegisterRequest request)
     {
-        var role = ResolveRegistrableRole(request.Role);
-        if (role is null)
-        {
-            return Result<UserResponse>.Failure(Error.InvalidRole());
-        }
-
         var user = new User
         {
             Name = request.Name.Trim(),
             MobileNumber = request.MobileNumber.Trim(),
-            Role = role,
+            Role = UserRoles.Customer,
             CreatedAtUtc = _clock.UtcNow
         };
         user.PasswordHash = _passwordHasher.HashPassword(user, request.Password);
@@ -160,17 +154,6 @@ public class AuthService : IAuthService
             wasAlreadyRevoked);
 
         return Result<LogoutResponse>.Success(new LogoutResponse("Logged out successfully. Refresh token revoked."));
-    }
-
-    private static string? ResolveRegistrableRole(string? requestedRole)
-    {
-        if (string.IsNullOrWhiteSpace(requestedRole))
-        {
-            return UserRoles.Customer;
-        }
-
-        return UserRoles.SelfRegistrable.FirstOrDefault(
-            r => string.Equals(r, requestedRole.Trim(), StringComparison.OrdinalIgnoreCase));
     }
 
     private RefreshToken CreateRefreshTokenRecord(int userId, DateTime now)

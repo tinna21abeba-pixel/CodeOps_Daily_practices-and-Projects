@@ -116,6 +116,7 @@ public class CreateOrderRequest : IValidatableObject
     /// </summary>
     [Required(ErrorMessage = "Order items list is required.")]
     [MinLength(1, ErrorMessage = "Order must contain at least one item.")]
+    [MaxLength(50, ErrorMessage = "Order cannot contain more than 50 items.")]
     public List<OrderItemRequest> Items { get; set; } = new();
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)

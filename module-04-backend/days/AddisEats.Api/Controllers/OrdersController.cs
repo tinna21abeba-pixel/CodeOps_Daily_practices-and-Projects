@@ -4,11 +4,13 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using AddisEats.Api.Models;
 using AddisEats.Api.Services;
 
 [ApiController]
 [Authorize]
+[EnableRateLimiting("orders")]
 [Tags("Orders")]
 [Route("api/v1/[controller]")]
 public class OrdersController : ControllerBase
