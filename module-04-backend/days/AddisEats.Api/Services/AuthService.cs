@@ -209,7 +209,8 @@ public class AuthService : IAuthService
             new Claim(JwtRegisteredClaimNames.Iat, issuedAtUnix.ToString(), ClaimValueTypes.Integer64),
             new Claim("name", user.Name),
             new Claim("phone_number", user.MobileNumber),
-            new Claim("role", user.Role)
+            new Claim("role", user.Role),
+            new Claim("restaurant_verified", user.IsVerified ? "true" : "false")
         };
 
         var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(key));

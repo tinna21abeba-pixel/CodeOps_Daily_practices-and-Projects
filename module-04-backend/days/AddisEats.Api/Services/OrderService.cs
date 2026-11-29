@@ -13,6 +13,7 @@ public class OrderService : IOrderService
         {
             Id = 1,
             RestaurantId = 1,
+            CustomerId = 1,
             CustomerName = "Abebe Kebede",
             CustomerPhone = "+251911234567",
             DeliveryAddress = "Bole Road, House 102",
@@ -31,6 +32,7 @@ public class OrderService : IOrderService
         {
             Id = 2,
             RestaurantId = 2,
+            CustomerId = 4,
             CustomerName = "Tadesse Belay",
             CustomerPhone = "+251911234568",
             DeliveryAddress = "Kazanchis, House 204",
@@ -74,7 +76,7 @@ public class OrderService : IOrderService
         return _orders;
     }
 
-    public Result<Order> Place(CreateOrderRequest request)
+    public Result<Order> Place(CreateOrderRequest request, int customerId = 0)
     {
         _logger.LogDebug(
             "Placing order for restaurant {RestaurantId} with {ItemCount} line items",
@@ -143,6 +145,7 @@ public class OrderService : IOrderService
         {
             Id = nextId,
             RestaurantId = request.RestaurantId,
+            CustomerId = customerId,
             CustomerName = request.CustomerName,
             CustomerPhone = request.CustomerPhone,
             DeliveryAddress = request.DeliveryAddress,

@@ -1,10 +1,12 @@
 namespace AddisEats.Api.Controllers;
 
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using AddisEats.Api.Models;
 using AddisEats.Api.Services;
 
 [ApiController]
+[Authorize]
 [Tags("Payments")]
 [Route("api/v1/payment")]
 public class PaymentController : ControllerBase
@@ -19,6 +21,7 @@ public class PaymentController : ControllerBase
     [HttpGet]
     [ProducesResponseType(typeof(PaymentResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status402PaymentRequired)]
     public IActionResult ProcessPayment([FromQuery] decimal amount)
     {

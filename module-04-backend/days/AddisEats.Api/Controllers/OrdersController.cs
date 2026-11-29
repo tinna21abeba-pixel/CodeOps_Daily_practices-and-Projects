@@ -1,5 +1,7 @@
 namespace AddisEats.Api.Controllers;
 
+using System.IdentityModel.Tokens.Jwt;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using AddisEats.Api.Models;
@@ -12,10 +14,12 @@ using AddisEats.Api.Services;
 public class OrdersController : ControllerBase
 {
     private readonly IOrderService _orderService;
+    private readonly IAuthorizationService _authorizationService;
 
-    public OrdersController(IOrderService orderService)
+    public OrdersController(IOrderService orderService, IAuthorizationService authorizationService)
     {
         _orderService = orderService;
+        _authorizationService = authorizationService;
     }
 
     /// <summary>
@@ -25,8 +29,10 @@ public class OrdersController : ControllerBase
     /// <response code="200">Returns the list of orders.</response>
     /// <response code="401">Authentication required.</response>
     [HttpGet]
+    [Authorize(Roles = UserRoles.Admin)]
     [ProducesResponseType(typeof(IEnumerable<Order>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     public IActionResult GetAll()
     {
         return Ok(_orderService.GetAll());
@@ -43,8 +49,9 @@ public class OrdersController : ControllerBase
     [HttpGet("{id:int}")]
     [ProducesResponseType(typeof(Order), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
-    public ActionResult<Order> GetById(int id)
+    public async Task<ActionResult<Order>> GetById(int id)
     {
         var order = _orderService.GetById(id);
         if (order == null)
@@ -56,6 +63,12 @@ public class OrdersController : ControllerBase
                 Status = StatusCodes.Status404NotFound,
                 Detail = $"The requested order with ID {id} could not be found."
             });
+        }
+
+        var authResult = await _authorizationService.AuthorizeAsync(User, order, "OrderRead");
+        if (!authResult.Succeeded)
+        {
+            return Forbid();
         }
 
         return Ok(order);
@@ -81,7 +94,11 @@ public class OrdersController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity)]
     public IActionResult Create([FromBody] CreateOrderRequest request)
     {
-        var result = _orderService.Place(request);
+        var userIdValue = User.FindFirstValue(JwtRegisteredClaimNames.Sub)
+            ?? User.FindFirstValue(ClaimTypes.NameIdentifier);
+        _ = int.TryParse(userIdValue, out var customerId);
+
+        var result = _orderService.Place(request, customerId);
         if (result.IsFailure)
         {
             var problemDetails = new ProblemDetails
@@ -111,9 +128,11 @@ public class OrdersController : ControllerBase
     /// <response code="404">No order exists with the specified ID.</response>
     /// <response code="409">The order has already been delivered and cannot be cancelled.</response>
     [HttpPatch("{id:int}/status")]
+    [Authorize(Roles = $"{UserRoles.Restaurant},{UserRoles.Courier},{UserRoles.Admin}")]
     [ProducesResponseType(typeof(Order), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public IActionResult UpdateStatus(int id, [FromBody] UpdateOrderStatusRequest request)

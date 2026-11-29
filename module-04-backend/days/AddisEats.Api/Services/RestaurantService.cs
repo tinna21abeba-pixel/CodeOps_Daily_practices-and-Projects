@@ -1,3 +1,4 @@
+using AddisEats.Api.Common;
 using AddisEats.Api.Data;
 using AddisEats.Api.Models;
 using Microsoft.Extensions.Logging;
@@ -24,6 +25,11 @@ public class RestaurantService : IRestaurantService
         }
 
         return restaurant;
+    }
+
+    public Restaurant? GetByOwnerUserId(int ownerUserId)
+    {
+        return _restaurants.FirstOrDefault(r => r.OwnerUserId == ownerUserId);
     }
 
     public IEnumerable<Restaurant> Search(RestaurantQuery query)
@@ -72,5 +78,36 @@ public class RestaurantService : IRestaurantService
     public IEnumerable<Restaurant> Search(string? area = null, int page = 1, int limit = 10)
     {
         return Search(new RestaurantQuery { Area = area, Page = page, Limit = limit });
+    }
+
+    public Result<MenuItem> AddMenuItem(int restaurantId, CreateMenuItemRequest request)
+    {
+        var restaurant = GetById(restaurantId);
+        if (restaurant == null)
+        {
+            return Result<MenuItem>.Failure(Error.RestaurantNotFound(restaurantId));
+        }
+
+        int nextMenuItemId = _restaurants
+            .SelectMany(r => r.Menu)
+            .Select(m => m.Id)
+            .DefaultIfEmpty(restaurantId * 100)
+            .Max() + 1;
+
+        var item = new MenuItem
+        {
+            Id = nextMenuItemId,
+            Name = request.Name.Trim(),
+            Category = request.Category.Trim(),
+            Price = request.Price
+        };
+
+        restaurant.Menu.Add(item);
+        _logger.LogInformation(
+            "Menu item {MenuItemId} added to restaurant {RestaurantId}",
+            item.Id,
+            restaurantId);
+
+        return Result<MenuItem>.Success(item);
     }
 }

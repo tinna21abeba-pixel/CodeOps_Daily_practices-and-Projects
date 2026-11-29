@@ -1077,3 +1077,141 @@ Reviewing the captured log output for API requests revealed sensitive fields ser
 ### Fixes Applied
 - Updated `Filters/AuditActionFilter.cs` to sanitize `ActionArguments` recursively via `SanitizeArguments` / `SanitizeNode`, replacing sensitive keys (`authorization`, `token`, `apiKey`, `password`, `secret`, `customerName`, `customerPhone`, `deliveryAddress`, `specialInstructions`, `ownerPhone`, `phone`, `address`) and any `Bearer ...` string values with `"[REDACTED]"` before logging.
 - Kept all `OrderService`, `RestaurantService`, and payment provider log templates restricted to non-PII operational identifiers (`OrderId`, `RestaurantId`, `ItemCount`, `TotalAmount`, `Status`, `MenuItemId`, `ResultCount`).
+
+
+---
+
+# Addis Eats API - Authorization Exercises
+
+## Exercise 1 - Permission Matrix
+
+| Method & Path | Action | Anonymous | Customer | Restaurant | Courier | Admin | Authorization Rule |
+|---|---|---|---|---|---|---|---|
+| `POST /api/v1/auth/register` | `AuthController.Register` | Allow | Allow | Allow | Allow | Allow | `[AllowAnonymous]` |
+| `POST /api/v1/auth/login` | `AuthController.Login` | Allow | Allow | Allow | Allow | Allow | `[AllowAnonymous]` |
+| `POST /api/v1/auth/refresh` | `AuthController.Refresh` | Allow | Allow | Allow | Allow | Allow | `[AllowAnonymous]` |
+| `POST /api/v1/auth/logout` | `AuthController.Logout` | Allow | Allow | Allow | Allow | Allow | `[AllowAnonymous]` |
+| `GET /api/v1/restaurants` | `RestaurantsController.Search` | Allow | Allow | Allow | Allow | Allow | `[AllowAnonymous]` |
+| `GET /api/v1/restaurants/{id}` | `RestaurantsController.GetOne` | Allow | Allow | Allow | Allow | Allow | `[AllowAnonymous]` |
+| `GET /api/v1/restaurants/{id}/menu` | `RestaurantsController.GetMenu` | Allow | Allow | Allow | Allow | Allow | `[AllowAnonymous]` |
+| `POST /api/v1/restaurants/{id}/menu` | `RestaurantsController.CreateMenuItem` | 401 | 403 | Allow | 403 | 403 | `[Authorize(Roles = "Restaurant")]` |
+| `GET /api/v1/restaurants/dashboard` | `RestaurantsController.GetVerifiedDashboard` | 401 | 403 | Verified Only (403 if unverified) | 403 | 403 | `[Authorize(Policy = "VerifiedRestaurant")]` |
+| `GET /api/v1/orders` | `OrdersController.GetAll` | 401 | 403 | 403 | 403 | Allow | `[Authorize(Roles = "Admin")]` |
+| `GET /api/v1/orders/{id}` | `OrdersController.GetById` | 401 | Owner Only (403 otherwise) | Target Restaurant Only (403 otherwise) | 403 | 403 | `[Authorize]` + `IAuthorizationService` (`OrderRead` policy: `OrderOwnerHandler`, `RestaurantOrderHandler`) |
+| `POST /api/v1/orders` | `OrdersController.Create` | 401 | Allow | Allow | Allow | Allow | `[Authorize]` |
+| `PATCH /api/v1/orders/{id}/status` | `OrdersController.UpdateStatus` | 401 | 403 | Allow | Allow | Allow | `[Authorize(Roles = "Restaurant,Courier,Admin")]` |
+| `GET /api/v1/orders/admin` | `OrdersController.GetAdminOrders` | 401 | 403 | 403 | 403 | Allow | `[Authorize(Roles = "Admin")]` |
+| `GET /api/v1/delivery/options` | `DeliveryController.GetOptions` | Allow | Allow | Allow | Allow | Allow | `[AllowAnonymous]` |
+| `GET /api/v1/payment` | `PaymentController.ProcessPayment` | 401 | Allow | Allow | Allow | Allow | `[Authorize]` |
+| `GET /api/v1/health` | `HealthController.GetHealth` | Allow | Allow | Allow | Allow | Allow | `[AllowAnonymous]` |
+| `GET /api/v1/health/error` | `HealthController.DeliberateError` | 401 | Allow | Allow | Allow | Allow | `[Authorize]` |
+| `GET /api/v1/health/concurrency` | `HealthController.ConcurrencyCheck` | 401 | Allow | Allow | Allow | Allow | `[Authorize]` |
+| `GET /api/v1/health/protected` | `HealthController.GetProtected` | 401 | Allow | Allow | Allow | Allow | `[Authorize]` |
+| `GET /admin` | `Map("/admin")` branch | 401 | `X-Api-Key` + JWT | `X-Api-Key` + JWT | `X-Api-Key` + JWT | `X-Api-Key` + JWT | `FallbackPolicy` + `ApiKeyMiddleware` |
+
+---
+
+## Exercise 2 - Controller-Level `[Authorize]` & Public Browse `[AllowAnonymous]`
+
+- Applied `[Authorize]` at the class level on `RestaurantsController`, `OrdersController`, `PaymentController`, `DeliveryController`, and `HealthController`.
+- Kept `[AllowAnonymous]` on `AuthController` (authentication endpoints) and added `[AllowAnonymous]` to genuinely public browse/health endpoints:
+  - `RestaurantsController.Search` (`GET /api/v1/restaurants`)
+  - `RestaurantsController.GetOne` (`GET /api/v1/restaurants/{id:int}`)
+  - `RestaurantsController.GetMenu` (`GET /api/v1/restaurants/{id:int}/menu`)
+  - `DeliveryController.GetOptions` (`GET /api/v1/delivery/options`)
+  - `HealthController.GetHealth` (`GET /api/v1/health`)
+
+---
+
+## Exercise 3 - `FallbackPolicy` & Unexpected `401` Audit
+
+Configured `FallbackPolicy` in `Program.cs`:
+```csharp
+options.FallbackPolicy = new AuthorizationPolicyBuilder()
+    .RequireAuthenticatedUser()
+    .Build();
+```
+
+### Endpoints That Unexpectedly Returned `401` Before `[AllowAnonymous]` Adjustments
+
+| Endpoint | Observed Status | Decision | Rationale |
+|---|---|---|---|
+| `GET /api/v1/health` | `401` | **Incorrect** -> Added `[AllowAnonymous]` | Load balancers and uptime probes must reach the basic liveness endpoint without a user JWT. |
+| `GET /api/v1/health/error` | `401` | **Correct** (kept `[Authorize]`) | Deliberate exception trigger should not be anonymously reachable. |
+| `GET /api/v1/health/concurrency` | `401` | **Correct** (kept `[Authorize]`) | Internal concurrency diagnostic endpoint should require authentication. |
+| `GET /admin` (even with `X-Api-Key`) | `401` | **Correct (defense-in-depth)** | Because `app.Map("/admin", ...)` runs after `app.UseAuthorization()`, `FallbackPolicy` enforces an authenticated Bearer user in addition to `ApiKeyMiddleware`. |
+| `GET /swagger/v1/swagger.json` | `200` | **Unaffected** | Swagger middleware runs before `app.UseAuthorization()` in `Program.cs`. |
+
+---
+
+## Exercise 4 - Role-Protected Menu Creation (`[Authorize(Roles = "Restaurant")]`)
+
+Added `POST /api/v1/restaurants/{id:int}/menu` (`RestaurantsController.CreateMenuItem`) with `[Authorize(Roles = "Restaurant")]`.
+
+- **Courier token (`+251933333333`, role `Courier`)**:
+  - `POST /api/v1/restaurants/1/menu` -> **`403 Forbidden`** (authenticated via JWT, rejected by role requirement rather than `401`).
+- **Restaurant token (`+251922222222`, role `Restaurant`)**:
+  - `POST /api/v1/restaurants/1/menu` -> **`201 Created`**:
+    `{"id":1103,"name":"Kitfo Dulet","category":"Traditional","price":350.0}`
+
+---
+
+## Exercise 5 - `OrderOwnerHandler` & Cross-Customer `GetById` Verification
+
+Implemented `Auth/OrderReadRequirement.cs` and `Auth/OrderOwnerHandler.cs` (`AuthorizationHandler<OrderReadRequirement, Order>`), registered `OrderOwnerHandler` in `Program.cs`, and enforced `await _authorizationService.AuthorizeAsync(User, order, "OrderRead")` inside `OrdersController.GetById`.
+
+### Recorded Cross-Customer Responses
+1. **Customer 1 (`Id = 1`, `+251911111111`) creates Order `3` (`customerId: 1`) and Customer 2 (`Id = 4`, `+251944444444`) creates Order `4` (`customerId: 4`).**
+2. **Customer 1 reads own Order `3`**: `GET /api/v1/orders/3` -> **`200 OK`**.
+3. **Customer 1 attempts to read Customer 2's Order `4`**: `GET /api/v1/orders/4` -> **`403 Forbidden`**.
+4. **Customer 2 reads own Order `4`**: `GET /api/v1/orders/4` -> **`200 OK`**.
+5. **Customer 2 attempts to read Customer 1's Order `3`**: `GET /api/v1/orders/3` -> **`403 Forbidden`**.
+
+---
+
+## Exercise 6 - `RestaurantOrderHandler` & Non-Interfering Handlers
+
+Implemented `Auth/RestaurantOrderHandler.cs` (`AuthorizationHandler<OrderReadRequirement, Order>`) and registered it in `Program.cs` alongside `OrderOwnerHandler`. Both handlers share `OrderReadRequirement` and call `context.Succeed(requirement)` only when their rule matches, returning `Task.CompletedTask` without calling `context.Fail()` otherwise so neither handler blocks the other.
+
+### Verification
+- **Customer 1 (`Id = 1`) reads Order `1` (`restaurantId: 1`, `customerId: 1`)**: **`200 OK`** (`OrderOwnerHandler` succeeds; `RestaurantOrderHandler` returns without failing).
+- **Restaurant 1 (`Id = 2`, owner of Restaurant `1`) reads Order `1` (`restaurantId: 1`)**: **`200 OK`** (`RestaurantOrderHandler` succeeds; `OrderOwnerHandler` returns without failing).
+- **Restaurant 1 (`Id = 2`, owner of Restaurant `1`) reads Order `4` (Customer 2's order at Restaurant `1`)**: **`200 OK`**.
+- **Restaurant 1 (`Id = 2`) attempts to read Order `2` (placed at Restaurant `2`)**: **`403 Forbidden`**.
+- **Courier (`Id = 3`) attempts to read Order `1`**: **`403 Forbidden`**.
+
+---
+
+## Exercise 7 - `VerifiedRestaurant` Policy
+
+Registered in `Program.cs`:
+```csharp
+options.AddPolicy("VerifiedRestaurant", policy =>
+    policy.RequireRole(UserRoles.Restaurant)
+          .RequireClaim("restaurant_verified", "true"));
+```
+Applied `[Authorize(Policy = "VerifiedRestaurant")]` to `GET /api/v1/restaurants/dashboard`:
+- Verified seeded restaurant (`+251922222222`, `restaurant_verified = "true"`): **`200 OK`**
+- Newly registered unverified restaurant (`+251966666666`, `restaurant_verified = "false"`): **`403 Forbidden`**
+- Courier token: **`403 Forbidden`**
+- Unauthenticated request: **`401 Unauthorized`**
+
+### One-Line Explanation
+`[Authorize(Roles = ...)]` can only check role membership claims and cannot require custom non-role claims such as `restaurant_verified = "true"`, whereas an authorization policy chains both `RequireRole` and `RequireClaim` into one reusable rule.
+
+---
+
+## Exercise 8 - `401` and `403` `ProducesResponseType` & Swagger Confirmation
+
+Added `[ProducesResponseType(..., StatusCodes.Status401Unauthorized)]` and `[ProducesResponseType(..., StatusCodes.Status403Forbidden)]` to every affected endpoint and confirmed the generated `/swagger/v1/swagger.json` response codes:
+- `GET /api/v1/Orders`: `200`, `401`, `403`
+- `GET /api/v1/Orders/{id}`: `200`, `401`, `403`, `404`
+- `POST /api/v1/Orders`: `201`, `400`, `401`, `404`, `409`, `422`
+- `PATCH /api/v1/Orders/{id}/status`: `200`, `400`, `401`, `403`, `404`, `409`
+- `GET /api/v1/Orders/admin`: `200`, `401`, `403`
+- `POST /api/v1/Restaurants/{id}/menu`: `201`, `400`, `401`, `403`, `404`
+- `GET /api/v1/Restaurants/dashboard`: `200`, `401`, `403`, `404`
+- `GET /api/v1/payment`: `200`, `400`, `401`, `402`
+- `GET /api/v1/health/error`: `401`, `500`
+- `GET /api/v1/health/concurrency`: `200`, `400`, `401`
+- `GET /api/v1/health/protected`: `200`, `401`, `403`

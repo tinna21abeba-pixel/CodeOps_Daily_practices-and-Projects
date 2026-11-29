@@ -8,11 +8,13 @@ public static class SeedData
     public static List<User> CreateSeedUsers(IPasswordHasher<User> passwordHasher)
     {
         var seededAt = new DateTime(2026, 11, 28, 0, 0, 0, DateTimeKind.Utc);
-        var entries = new (int Id, string Name, string Mobile, string Role, string PlainPassword)[]
+        var entries = new (int Id, string Name, string Mobile, string Role, string PlainPassword, bool IsVerified)[]
         {
-            (1, "Abebe Kebede", "+251911111111", UserRoles.Customer, "CustomerPass123!"),
-            (2, "Bole Doro & Kitfo", "+251922222222", UserRoles.Restaurant, "RestaurantPass123!"),
-            (3, "Dawit Tadesse", "+251933333333", UserRoles.Courier, "CourierPass123!")
+            (1, "Abebe Kebede", "+251911111111", UserRoles.Customer, "CustomerPass123!", false),
+            (2, "Bole Doro & Kitfo", "+251922222222", UserRoles.Restaurant, "RestaurantPass123!", true),
+            (3, "Dawit Tadesse", "+251933333333", UserRoles.Courier, "CourierPass123!", false),
+            (4, "Tadesse Belay", "+251944444444", UserRoles.Customer, "CustomerPass123!", false),
+            (5, "Platform Admin", "+251955555555", UserRoles.Admin, "AdminPass123!", false)
         };
 
         var users = new List<User>(entries.Length);
@@ -24,6 +26,7 @@ public static class SeedData
                 Name = entry.Name,
                 MobileNumber = entry.Mobile,
                 Role = entry.Role,
+                IsVerified = entry.IsVerified,
                 CreatedAtUtc = seededAt
             };
             user.PasswordHash = passwordHasher.HashPassword(user, entry.PlainPassword);
@@ -44,6 +47,7 @@ public static class SeedData
             Phone = "+251911234567",
             DeliveryFee = 80.00m,
             OwnerPhone = "+251911000001",
+            OwnerUserId = 2,
             CommissionRate = 0.15m,
             Menu = new List<MenuItem>
             {

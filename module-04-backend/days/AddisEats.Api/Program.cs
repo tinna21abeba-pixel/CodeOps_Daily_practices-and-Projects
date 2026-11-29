@@ -1,8 +1,10 @@
+using AddisEats.Api.Auth;
 using AddisEats.Api.Filters;
 using AddisEats.Api.Middleware;
 using AddisEats.Api.Models;
 using AddisEats.Api.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.IdentityModel.Tokens;
@@ -77,7 +79,21 @@ builder.Services
             RoleClaimType = "role"
         };
     });
-builder.Services.AddAuthorization();
+builder.Services.AddAuthorization(options =>
+{
+    options.FallbackPolicy = new AuthorizationPolicyBuilder()
+        .RequireAuthenticatedUser()
+        .Build();
+
+    options.AddPolicy("OrderRead", policy =>
+        policy.Requirements.Add(new OrderReadRequirement()));
+
+    options.AddPolicy("VerifiedRestaurant", policy =>
+        policy.RequireRole(UserRoles.Restaurant)
+            .RequireClaim("restaurant_verified", "true"));
+});
+builder.Services.AddSingleton<IAuthorizationHandler, OrderOwnerHandler>();
+builder.Services.AddScoped<IAuthorizationHandler, RestaurantOrderHandler>();
 
 builder.Services.AddCors(options =>
 {

@@ -7,6 +7,7 @@ using AddisEats.Api.Models;
 using AddisEats.Api.Services;
 
 [ApiController]
+[Authorize]
 [Tags("Health")]
 [Route("api/v1/health")]
 public class HealthController : ControllerBase
@@ -23,6 +24,7 @@ public class HealthController : ControllerBase
     }
 
     [HttpGet]
+    [AllowAnonymous]
     [ProducesResponseType(typeof(HealthCheckResponse), StatusCodes.Status200OK)]
     public IActionResult GetHealth()
     {
@@ -30,6 +32,7 @@ public class HealthController : ControllerBase
     }
 
     [HttpGet("error")]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
     public IActionResult DeliberateError()
     {
@@ -39,6 +42,7 @@ public class HealthController : ControllerBase
     [HttpGet("concurrency")]
     [ProducesResponseType(typeof(ConcurrencyCheckResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> ConcurrencyCheck(
         [FromServices] IScopedRequestTracker scopedTracker,
         [FromQuery] string? tag = null,

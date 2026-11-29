@@ -83,7 +83,12 @@ public class AuditActionFilter : IActionFilter
                 }
                 else
                 {
-                    obj[key] = SanitizeNode(obj[key]);
+                    var current = obj[key];
+                    var updated = SanitizeNode(current);
+                    if (!ReferenceEquals(updated, current))
+                    {
+                        obj[key] = updated;
+                    }
                 }
             }
 
@@ -94,7 +99,12 @@ public class AuditActionFilter : IActionFilter
         {
             for (var i = 0; i < array.Count; i++)
             {
-                array[i] = SanitizeNode(array[i]);
+                var current = array[i];
+                var updated = SanitizeNode(current);
+                if (!ReferenceEquals(updated, current))
+                {
+                    array[i] = updated;
+                }
             }
 
             return array;

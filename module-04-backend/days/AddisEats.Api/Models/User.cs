@@ -28,5 +28,6 @@ public class User
     public string MobileNumber { get; set; } = string.Empty;
     public string PasswordHash { get; set; } = string.Empty;
     public string Role { get; set; } = UserRoles.Customer;
+    public bool IsVerified { get; set; }
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
 }

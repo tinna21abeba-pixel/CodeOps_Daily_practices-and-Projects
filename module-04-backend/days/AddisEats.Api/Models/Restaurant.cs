@@ -9,6 +9,7 @@ public class Restaurant
     public string Phone { get; set; } = string.Empty;
     public decimal DeliveryFee { get; set; }
     public string OwnerPhone { get; set; } = string.Empty;
+    public int? OwnerUserId { get; set; }
     public decimal CommissionRate { get; set; }
     public List<MenuItem> Menu { get; set; } = new();
 }
