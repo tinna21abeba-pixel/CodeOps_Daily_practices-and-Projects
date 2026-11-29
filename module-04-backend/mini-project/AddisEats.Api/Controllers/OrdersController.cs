@@ -1,6 +1,7 @@
 namespace AddisEats.Api.Controllers;
 
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Authorization;
 using AddisEats.Api.Common;
 using AddisEats.Api.Models;
 using AddisEats.Api.Services;
@@ -25,6 +26,7 @@ public class OrdersController : ControllerBase
     /// </summary>
     /// <returns>The full collection of orders.</returns>
     /// <response code="200">Returns the list of orders.</response>
+    [Authorize(Roles = "Admin")]
     [HttpGet]
     [ProducesResponseType(typeof(IEnumerable<Order>), StatusCodes.Status200OK)]
     public IActionResult GetAll()
@@ -63,6 +65,7 @@ public class OrdersController : ControllerBase
     /// <response code="404">The target restaurant does not exist.</response>
     /// <response code="409">The target restaurant is currently closed or inactive.</response>
     /// <response code="422">An ordered menu item is invalid or the total ETB amount is non-positive.</response>
+    [Authorize(Roles = "Customer")]
     [HttpPost]
     [ProducesResponseType(typeof(Order), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
@@ -115,6 +118,7 @@ public class OrdersController : ControllerBase
     /// <response code="200">Admin authorization succeeded; returns all orders.</response>
     /// <response code="401">Missing Authorization header.</response>
     /// <response code="403">Provided token lacks administrator permissions.</response>
+    [Authorize(Roles = "Admin")]
     [HttpGet("admin")]
     [ProducesResponseType(typeof(IEnumerable<Order>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]

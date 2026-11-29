@@ -1,6 +1,7 @@
 using AddisEats.Api.DTOs.Auth;
 using AddisEats.Api.Models;
 using AddisEats.Api.Services.Auth;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.IdentityModel.Tokens;
@@ -11,6 +12,7 @@ using System.Text;
 namespace AddisEats.Api.Controllers;
 
 [ApiController]
+[AllowAnonymous]
 [Route("api/v1/auth")]
 public class AuthController : ControllerBase
 {

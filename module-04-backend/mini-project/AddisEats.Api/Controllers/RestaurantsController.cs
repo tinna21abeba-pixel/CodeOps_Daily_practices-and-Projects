@@ -1,6 +1,7 @@
 namespace AddisEats.Api.Controllers;
 
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Authorization;
 using AddisEats.Api.Common;
 using AddisEats.Api.DTOs;
 using AddisEats.Api.Mappers;
@@ -12,6 +13,7 @@ using AddisEats.Api.Services.MenuService;
 /// Discovers Addis Ababa partner restaurants and browses their menus.
 /// </summary>
 [ApiController]
+[Authorize]
 [Tags("Restaurants")]
 [Route("api/v1/[controller]")]
 public class RestaurantsController : ControllerBase
@@ -32,6 +34,7 @@ public class RestaurantsController : ControllerBase
     /// <returns>A paginated list of matching restaurants.</returns>
     /// <response code="200">Returns the matching page of restaurants.</response>
     /// <response code="400">One or more query parameters are invalid or unrecognized.</response>
+    [AllowAnonymous]
     [HttpGet]
     [ProducesResponseType(typeof(PagedResponse<RestaurantDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
@@ -51,6 +54,7 @@ public class RestaurantsController : ControllerBase
     /// <returns>The matching restaurant summary.</returns>
     /// <response code="200">Restaurant found and returned.</response>
     /// <response code="404">No restaurant exists with the specified ID.</response>
+    [AllowAnonymous]
     [HttpGet("{id:int}")]
     [ProducesResponseType(typeof(RestaurantDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
@@ -73,7 +77,9 @@ public class RestaurantsController : ControllerBase
     /// <returns>List of menu items belonging to the restaurant.</returns>
     /// <response code="200">Returns the restaurant's menu items.</response>
     /// <response code="400">An unrecognized query parameter was supplied.</response>
-    /// <response code="404">No restaurant exists with the specified ID.</response>
+   /// <response code="404">No restaurant exists with the specified ID.</response>
+    
+    [AllowAnonymous]
     [HttpGet("{id:int}/menu")]
     [HttpGet("{id:int}/menu-items")]
     [ProducesResponseType(typeof(List<MenuItemDto>), StatusCodes.Status200OK)]
