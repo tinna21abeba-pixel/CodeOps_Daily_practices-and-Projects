@@ -1,5 +1,5 @@
-namespace AddisEats.Api.Controllers;
 
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using AddisEats.Api.Common;
 using AddisEats.Api.DTOs;
@@ -7,13 +7,17 @@ using AddisEats.Api.Models;
 using AddisEats.Api.Services.MenuService;
 using Microsoft.Extensions.Options;
 
+
+namespace AddisEats.Api.Controllers;
+
 /// <summary>
 /// Manages standalone Addis Eats menu items.
 /// </summary>
 [ApiController]
+[Authorize]
 [Tags("Menu")]
 [Route("api/v1/menu-items")]
-[Route("api/v1/menu")]
+
 public class MenuController : ControllerBase
 {
     private readonly IMenuService _menuService;
@@ -34,6 +38,7 @@ public class MenuController : ControllerBase
     /// <returns>A paginated collection of menu items.</returns>
     /// <response code="200">Returns the matching page of menu items.</response>
     /// <response code="400">An invalid query value or unrecognized query parameter was supplied.</response>
+    [AllowAnonymous]
     [HttpGet]
     
     [ProducesResponseType(typeof(PagedResponse<MenuItem>), StatusCodes.Status200OK)]
@@ -60,6 +65,8 @@ public class MenuController : ControllerBase
     /// <returns>The matching menu item.</returns>
     /// <response code="200">Menu item found and returned.</response>
     /// <response code="404">No menu item exists with the specified ID.</response>
+   
+   [AllowAnonymous]
     [HttpGet("{id:int}")]
    
     [ProducesResponseType(typeof(MenuItem), StatusCodes.Status200OK)]
@@ -83,6 +90,8 @@ public class MenuController : ControllerBase
     /// <response code="201">Menu item created successfully.</response>
     /// <response code="400">One or more fields failed validation.</response>
     /// <response code="422">The menu item price is not a positive ETB amount.</response>
+    
+    [Authorize(Roles = "Restaurant")]
     [HttpPost]
     [ProducesResponseType(typeof(MenuItem), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
@@ -105,6 +114,8 @@ public class MenuController : ControllerBase
     /// <returns>No content when deletion succeeds.</returns>
     /// <response code="204">Menu item deleted successfully.</response>
     /// <response code="404">No menu item exists with the specified ID.</response>
+    
+    [Authorize(Roles = "Restaurant")]
     [HttpDelete("{id:int}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
