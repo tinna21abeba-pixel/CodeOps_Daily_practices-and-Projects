@@ -40,6 +40,15 @@ public class MenuService : IMenuService, AddisEats.Api.MenuItemServices.IMenuIte
             Category = "Drinks",
             Price = 100m,
             PriceWithVat = 115m
+        },
+        new MenuItem
+        {
+            Id = 4,
+            RestaurantId = 2,
+            Name = "Shiro Tegabino",
+            Category = "Vegetarian",
+            Price = 180m,
+            PriceWithVat = 207m
         }
     };
 
@@ -133,6 +142,11 @@ public class MenuService : IMenuService, AddisEats.Api.MenuItemServices.IMenuIte
 
     public Result<MenuItem> Add(CreateMenuItemRequest request)
     {
+        return Add(request, request.RestaurantId ?? 1);
+    }
+
+    public Result<MenuItem> Add(CreateMenuItemRequest request, int restaurantId)
+    {
         if (request.Price <= 0m)
         {
             _logger.LogWarning("Menu item creation rejected: non-positive price {Price} ETB", request.Price);
@@ -155,6 +169,7 @@ public class MenuService : IMenuService, AddisEats.Api.MenuItemServices.IMenuIte
             var item = new MenuItem
             {
                 Id = nextId,
+                RestaurantId = restaurantId,
                 Name = request.Name.Trim(),
                 Category = request.Category.Trim(),
                 Price = request.Price,
@@ -163,8 +178,9 @@ public class MenuService : IMenuService, AddisEats.Api.MenuItemServices.IMenuIte
 
             _menuItems.Add(item);
             _logger.LogInformation(
-                "Menu item {MenuItemId} created in category {Category} at {Price} ETB",
+                "Menu item {MenuItemId} created for restaurant {RestaurantId} in category {Category} at {Price} ETB",
                 item.Id,
+                item.RestaurantId,
                 item.Category,
                 item.Price);
             return Result<MenuItem>.Success(item);

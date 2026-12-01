@@ -7,6 +7,6 @@ public interface IOrderService
 {
     Result<Order> GetById(int id);
     IEnumerable<Order> GetAll();
-    Result<Order> Place(CreateOrderRequest request);
+    Result<Order> Place(CreateOrderRequest request, Guid customerId);
     Result<Order> UpdateStatus(int id, OrderStatus status);
 }

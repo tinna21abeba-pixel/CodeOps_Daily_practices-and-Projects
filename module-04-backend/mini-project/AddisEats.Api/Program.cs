@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using System.Text;
 using Microsoft.AspNetCore.Authorization;
+using AddisEats.Api.Authorization;
+using AddisEats.Api.Common;
 using AddisEats.Api.Filters;
 using AddisEats.Api.MenuItemServices;
 using AddisEats.Api.Middleware;
@@ -59,8 +61,8 @@ builder.Services.AddControllers(options =>
     });
 
 
+builder.Services.AddSingleton<IPasswordHasher<AppUser>, PasswordHasher<AppUser>>();
 builder.Services.AddSingleton<IUserRepository, InMemoryUserRepository>();
-builder.Services.AddScoped<IPasswordHasher<AppUser>, PasswordHasher<AppUser>>();
 builder.Services.AddScoped<IRestaurantService, RestaurantService>();
 builder.Services.AddScoped<IOrderService, OrderService>();
 builder.Services.AddScoped<IMenuService, MenuService>();
@@ -105,6 +107,31 @@ builder.Services.AddSwaggerGen(options =>
     var xmlFile = $"{Assembly.GetExecutingAssembly().GetName().Name}.xml";
     var xmlPath = Path.Combine(AppContext.BaseDirectory, xmlFile);
     options.IncludeXmlComments(xmlPath, includeControllerXmlComments: true);
+
+    options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
+    {
+        Name = "Authorization",
+        Type = SecuritySchemeType.Http,
+        Scheme = "bearer",
+        BearerFormat = "JWT",
+        In = ParameterLocation.Header,
+        Description = "Enter your JWT access token."
+    });
+
+    options.AddSecurityRequirement(new OpenApiSecurityRequirement
+    {
+        {
+            new OpenApiSecurityScheme
+            {
+                Reference = new OpenApiReference
+                {
+                    Type = ReferenceType.SecurityScheme,
+                    Id = "Bearer"
+                }
+            },
+            Array.Empty<string>()
+        }
+    });
 });
 
 var jwtKey = builder.Configuration["Jwt:Key"]
@@ -135,6 +162,39 @@ builder.Services
             NameClaimType = "name",
             RoleClaimType = "role"
         };
+
+        options.Events = new JwtBearerEvents
+        {
+            OnChallenge = async context =>
+            {
+                context.HandleResponse();
+                if (context.Response.HasStarted)
+                {
+                    return;
+                }
+
+                var result = ProblemDetailsHelper.CreateProblemResult(
+                    context.HttpContext,
+                    Error.Unauthorized());
+                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                context.Response.ContentType = "application/problem+json";
+                await context.Response.WriteAsJsonAsync(result.Value);
+            },
+            OnForbidden = async context =>
+            {
+                if (context.Response.HasStarted)
+                {
+                    return;
+                }
+
+                var result = ProblemDetailsHelper.CreateProblemResult(
+                    context.HttpContext,
+                    Error.PermissionDenied());
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                context.Response.ContentType = "application/problem+json";
+                await context.Response.WriteAsJsonAsync(result.Value);
+            }
+        };
     });
 
 builder.Services.AddAuthorization(options =>
@@ -142,7 +202,17 @@ builder.Services.AddAuthorization(options =>
     options.FallbackPolicy = new AuthorizationPolicyBuilder()
         .RequireAuthenticatedUser()
         .Build();
+
+    options.AddPolicy("VerifiedRestaurant", policy =>
+        policy.RequireRole(UserRoles.Restaurant)
+            .RequireClaim("restaurant_verified", "true"));
 });
+
+builder.Services.AddSingleton<IAuthorizationHandler, OrderOwnerHandler>();
+builder.Services.AddSingleton<IAuthorizationHandler, RestaurantOrderHandler>();
+builder.Services.AddSingleton<IAuthorizationHandler, CourierOrderHandler>();
+builder.Services.AddSingleton<IAuthorizationHandler, AdminOrderHandler>();
+builder.Services.AddSingleton<IAuthorizationHandler, MenuOwnerHandler>();
 
 var app = builder.Build();
 
@@ -163,8 +233,6 @@ app.UseHttpsRedirection();
 app.UseRouting();
 app.UseCors("frontend");
 //app.UseRateLimiter();
- app.UseAuthentication();
- app.UseAuthorization();
 
 app.Map("/api/v1/partner", partnerApp =>
 {
@@ -181,6 +249,8 @@ app.Map("/api/v1/partner", partnerApp =>
     });
 });
 
+app.UseAuthentication();
+app.UseAuthorization();
 
 app.MapControllers();
 

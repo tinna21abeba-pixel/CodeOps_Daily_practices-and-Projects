@@ -15,6 +15,13 @@ public class CreateMenuItemRequest
     public int? Id { get; set; }
 
     /// <summary>
+    /// Optional target restaurant identifier; defaults to the authenticated restaurant owner's restaurant.
+    /// </summary>
+    /// <example>1</example>
+    [Range(1, int.MaxValue, ErrorMessage = "Restaurant ID must be greater than zero.")]
+    public int? RestaurantId { get; set; }
+
+    /// <summary>
     /// Dish or drink name (2 to 100 characters).
     /// </summary>
     /// <example>Special Kitfo</example>

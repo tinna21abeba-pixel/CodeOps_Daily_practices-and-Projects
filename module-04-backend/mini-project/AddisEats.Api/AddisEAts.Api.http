@@ -1,5 +1,130 @@
 @host = http://localhost:5062
 
+### =========================================================================
+### 1. Authentication (Anonymous) — Obtain Tokens for Every Role & Account
+### =========================================================================
+
+# @name registerCustomer
+POST {{host}}/api/v1/auth/register
+Content-Type: application/json
+Accept: application/json
+
+{
+  "name": "Selamawit Tesfaye",
+  "email": "selam@addiseats.et",
+  "password": "Password123!"
+}
+
+###
+
+# @name loginCustomer1
+POST {{host}}/api/v1/auth/login
+Content-Type: application/json
+Accept: application/json
+
+{
+  "email": "customer1@addiseats.et",
+  "password": "Password123!"
+}
+
+###
+
+# @name loginCustomer2
+POST {{host}}/api/v1/auth/login
+Content-Type: application/json
+Accept: application/json
+
+{
+  "email": "customer2@addiseats.et",
+  "password": "Password123!"
+}
+
+###
+
+# @name loginRestaurant1
+POST {{host}}/api/v1/auth/login
+Content-Type: application/json
+Accept: application/json
+
+{
+  "email": "yod@addiseats.et",
+  "password": "Password123!"
+}
+
+###
+
+# @name loginRestaurant2
+POST {{host}}/api/v1/auth/login
+Content-Type: application/json
+Accept: application/json
+
+{
+  "email": "kategna@addiseats.et",
+  "password": "Password123!"
+}
+
+###
+
+# @name loginUnverifiedRestaurant
+POST {{host}}/api/v1/auth/login
+Content-Type: application/json
+Accept: application/json
+
+{
+  "email": "unverified@addiseats.et",
+  "password": "Password123!"
+}
+
+###
+
+# @name loginCourier1
+POST {{host}}/api/v1/auth/login
+Content-Type: application/json
+Accept: application/json
+
+{
+  "email": "courier1@addiseats.et",
+  "password": "Password123!"
+}
+
+###
+
+# @name loginCourier2
+POST {{host}}/api/v1/auth/login
+Content-Type: application/json
+Accept: application/json
+
+{
+  "email": "courier2@addiseats.et",
+  "password": "Password123!"
+}
+
+###
+
+# @name loginAdmin
+POST {{host}}/api/v1/auth/login
+Content-Type: application/json
+Accept: application/json
+
+{
+  "email": "admin@addiseats.et",
+  "password": "AdminPass123!"
+}
+
+###
+@customer1Token = {{loginCustomer1.response.body.accessToken}}
+@customer2Token = {{loginCustomer2.response.body.accessToken}}
+@restaurant1Token = {{loginRestaurant1.response.body.accessToken}}
+@restaurant2Token = {{loginRestaurant2.response.body.accessToken}}
+@unverifiedRestaurantToken = {{loginUnverifiedRestaurant.response.body.accessToken}}
+@courier1Token = {{loginCourier1.response.body.accessToken}}
+@courier2Token = {{loginCourier2.response.body.accessToken}}
+@adminToken = {{loginAdmin.response.body.accessToken}}
+
+### =========================================================================
+### 2. Public Restaurant & Menu Discovery (AllowAnonymous)
+### =========================================================================
+
 GET {{host}}/api/v1/restaurants
 Accept: application/json
 
@@ -50,27 +175,113 @@ Accept: application/json
 
 ###
 
+GET {{host}}/api/v1/menu-items
+Accept: application/json
+
+###
+
+GET {{host}}/api/v1/menu-items/1
+Accept: application/json
+
+###
+
+GET {{host}}/api/v1/menu-items/999
+Accept: application/json
+
+### =========================================================================
+### 3. Orders — Role Checks & Cross-Account Resource Checks
+### =========================================================================
+
+# Unauthenticated GET /api/v1/orders -> 401 Unauthorized
 GET {{host}}/api/v1/orders
 Accept: application/json
 
 ###
 
+# Customer GET /api/v1/orders -> 403 Forbidden
+GET {{host}}/api/v1/orders
+Authorization: Bearer {{customer1Token}}
+Accept: application/json
+
+###
+
+# Admin GET /api/v1/orders -> 200 OK
+GET {{host}}/api/v1/orders
+Authorization: Bearer {{adminToken}}
+Accept: application/json
+
+###
+
+# Unauthenticated GET /api/v1/orders/1 -> 401 Unauthorized
 GET {{host}}/api/v1/orders/1
 Accept: application/json
 
 ###
 
+# Customer 1 reads own Order 1 -> 200 OK
+GET {{host}}/api/v1/orders/1
+Authorization: Bearer {{customer1Token}}
+Accept: application/json
+
+###
+
+# CROSS-ACCOUNT: Customer 2 attempts to read Customer 1's Order 1 -> 403 Forbidden
+GET {{host}}/api/v1/orders/1
+Authorization: Bearer {{customer2Token}}
+Accept: application/json
+
+###
+
+# Restaurant 1 reads own restaurant's Order 1 -> 200 OK
+GET {{host}}/api/v1/orders/1
+Authorization: Bearer {{restaurant1Token}}
+Accept: application/json
+
+###
+
+# CROSS-ACCOUNT: Restaurant 2 attempts to read Restaurant 1's Order 1 -> 403 Forbidden
+GET {{host}}/api/v1/orders/1
+Authorization: Bearer {{restaurant2Token}}
+Accept: application/json
+
+###
+
+# Courier 1 reads assigned Order 1 -> 200 OK
+GET {{host}}/api/v1/orders/1
+Authorization: Bearer {{courier1Token}}
+Accept: application/json
+
+###
+
+# CROSS-ACCOUNT: Courier 2 attempts to read Courier 1's Order 1 -> 403 Forbidden
+GET {{host}}/api/v1/orders/1
+Authorization: Bearer {{courier2Token}}
+Accept: application/json
+
+###
+
+# Admin reads Order 1 -> 200 OK
+GET {{host}}/api/v1/orders/1
+Authorization: Bearer {{adminToken}}
+Accept: application/json
+
+###
+
 GET {{host}}/api/v1/orders/abc
+Authorization: Bearer {{adminToken}}
 Accept: application/json
 
 ###
 
 GET {{host}}/api/v1/orders/999
+Authorization: Bearer {{adminToken}}
 Accept: application/json
 
 ###
 
+# Customer 1 places an order (tampered totalAmount ignored) -> 201 Created
 POST {{host}}/api/v1/orders
+Authorization: Bearer {{customer1Token}}
 Content-Type: application/json
 Accept: application/json
 
@@ -92,7 +303,31 @@ Accept: application/json
 
 ###
 
+# CROSS-ROLE: Courier attempts to place an order -> 403 Forbidden
 POST {{host}}/api/v1/orders
+Authorization: Bearer {{courier1Token}}
+Content-Type: application/json
+Accept: application/json
+
+{
+  "restaurantId": 1,
+  "customerName": "Dawit Courier",
+  "customerPhone": "+251911234567",
+  "deliveryAddress": "Cameroon St, Bole",
+  "isDelivery": true,
+  "items": [
+    {
+      "menuItemId": 101,
+      "quantity": 1
+    }
+  ]
+}
+
+###
+
+# Validation failure -> 400 Bad Request
+POST {{host}}/api/v1/orders
+Authorization: Bearer {{customer1Token}}
 Content-Type: application/json
 Accept: application/json
 
@@ -105,7 +340,9 @@ Accept: application/json
 
 ###
 
+# Missing delivery address when isDelivery=true -> 400 Bad Request
 POST {{host}}/api/v1/orders
+Authorization: Bearer {{customer1Token}}
 Content-Type: application/json
 Accept: application/json
 
@@ -125,7 +362,9 @@ Accept: application/json
 
 ###
 
+# Closed restaurant -> 409 Conflict
 POST {{host}}/api/v1/orders
+Authorization: Bearer {{customer1Token}}
 Content-Type: application/json
 Accept: application/json
 
@@ -144,7 +383,9 @@ Accept: application/json
 
 ###
 
+# Menu item not belonging to restaurant -> 422 Unprocessable Entity
 POST {{host}}/api/v1/orders
+Authorization: Bearer {{customer1Token}}
 Content-Type: application/json
 Accept: application/json
 
@@ -161,19 +402,13 @@ Accept: application/json
   ]
 }
 
-###
+### =========================================================================
+### 4. Order Status Updates — Cross-Account & Role Transitions
+### =========================================================================
 
+# CROSS-ACCOUNT: Customer 2 attempts to cancel Customer 1's Order 1 -> 403 Forbidden
 PATCH {{host}}/api/v1/orders/1/status
-Content-Type: application/json
-Accept: application/json
-
-{
-  "status": "Delivered"
-}
-
-###
-
-PATCH {{host}}/api/v1/orders/2/status
+Authorization: Bearer {{customer2Token}}
 Content-Type: application/json
 Accept: application/json
 
@@ -183,40 +418,101 @@ Accept: application/json
 
 ###
 
-GET {{host}}/api/v1/orders/admin
-Accept: application/json
-
-###
-
-GET {{host}}/api/v1/orders/admin
-Authorization: Bearer CourierToken123
-Accept: application/json
-
-###
-
-GET {{host}}/api/v1/orders/admin
-Authorization: Bearer AdminTokenSecure
-Accept: application/json
-
-###
-
-POST {{host}}/api/v1/payment
+# PERMISSIONS CHECK: Customer 1 attempts to mark own Order 1 as Delivered -> 403 Forbidden
+PATCH {{host}}/api/v1/orders/1/status
+Authorization: Bearer {{customer1Token}}
 Content-Type: application/json
 Accept: application/json
 
 {
-  "provider": "TeleBirr",
-  "amount": 999999.00,
-  "phone": "+251911234567"
+  "status": "Delivered"
 }
 
 ###
 
-GET {{host}}/api/v1/payment?amount=999999
+# CROSS-ACCOUNT: Restaurant 2 attempts to update Restaurant 1's Order 1 -> 403 Forbidden
+PATCH {{host}}/api/v1/orders/1/status
+Authorization: Bearer {{restaurant2Token}}
+Content-Type: application/json
+Accept: application/json
+
+{
+  "status": "Delivering"
+}
+
+###
+
+# CROSS-ACCOUNT: Courier 2 attempts to update Courier 1's Order 1 -> 403 Forbidden
+PATCH {{host}}/api/v1/orders/1/status
+Authorization: Bearer {{courier2Token}}
+Content-Type: application/json
+Accept: application/json
+
+{
+  "status": "Delivered"
+}
+
+###
+
+# Restaurant 1 updates own restaurant's Order 1 to Delivering -> 200 OK
+PATCH {{host}}/api/v1/orders/1/status
+Authorization: Bearer {{restaurant1Token}}
+Content-Type: application/json
+Accept: application/json
+
+{
+  "status": "Delivering"
+}
+
+###
+
+# Courier 1 updates assigned Order 1 to Delivered -> 200 OK
+PATCH {{host}}/api/v1/orders/1/status
+Authorization: Bearer {{courier1Token}}
+Content-Type: application/json
+Accept: application/json
+
+{
+  "status": "Delivered"
+}
+
+###
+
+# Customer 2 attempts to cancel own Order 2 (already Delivered) -> 409 Conflict
+PATCH {{host}}/api/v1/orders/2/status
+Authorization: Bearer {{customer2Token}}
+Content-Type: application/json
+Accept: application/json
+
+{
+  "status": "Cancelled"
+}
+
+###
+
+# Unauthenticated admin orders -> 401 Unauthorized
+GET {{host}}/api/v1/orders/admin
 Accept: application/json
 
 ###
 
+# Courier attempts admin orders -> 403 Forbidden
+GET {{host}}/api/v1/orders/admin
+Authorization: Bearer {{courier1Token}}
+Accept: application/json
+
+###
+
+# Admin retrieves admin orders -> 200 OK
+GET {{host}}/api/v1/orders/admin
+Authorization: Bearer {{adminToken}}
+Accept: application/json
+
+### =========================================================================
+### 5. Payments — Role & Cross-Account Order Payment Checks
+### =========================================================================
+
+# Unauthenticated payment -> 401 Unauthorized
 POST {{host}}/api/v1/payment
 Content-Type: application/json
 Accept: application/json
@@ -229,22 +525,86 @@ Accept: application/json
 
 ###
 
-GET {{host}}/api/v1/menu-items
+# CROSS-ROLE: Courier attempts payment -> 403 Forbidden
+POST {{host}}/api/v1/payment
+Authorization: Bearer {{courier1Token}}
+Content-Type: application/json
+Accept: application/json
+
+{
+  "provider": "TeleBirr",
+  "amount": 500.00,
+  "phone": "+251911234567"
+}
+
+###
+
+# Customer 1 pays for own Order 1 -> 200 OK
+POST {{host}}/api/v1/orders/1/payments
+Authorization: Bearer {{customer1Token}}
+Content-Type: application/json
+Accept: application/json
+
+{
+  "provider": "TeleBirr",
+  "amount": 500.00,
+  "phone": "+251911234567"
+}
+
+###
+
+# CROSS-ACCOUNT: Customer 2 attempts to pay for Customer 1's Order 1 -> 403 Forbidden
+POST {{host}}/api/v1/orders/1/payments
+Authorization: Bearer {{customer2Token}}
+Content-Type: application/json
+Accept: application/json
+
+{
+  "provider": "TeleBirr",
+  "amount": 500.00,
+  "phone": "+251911234567"
+}
+
+###
+
+# Payment declined -> 402 Payment Required
+POST {{host}}/api/v1/payment
+Authorization: Bearer {{customer1Token}}
+Content-Type: application/json
+Accept: application/json
+
+{
+  "provider": "TeleBirr",
+  "amount": 999999.00,
+  "phone": "+251911234567"
+}
+
+###
+
+GET {{host}}/api/v1/payment?amount=999999
+Authorization: Bearer {{customer1Token}}
 Accept: application/json
 
 ###
 
-GET {{host}}/api/v1/menu-items/1
+POST {{host}}/api/v1/payment
+Authorization: Bearer {{customer1Token}}
+Content-Type: application/json
 Accept: application/json
 
-###
+{
+  "provider": "TeleBirr",
+  "amount": 500.00,
+  "phone": "+251911234567"
+}
 
-GET {{host}}/api/v1/menu-items/999
-Accept: application/json
+### =========================================================================
+### 6. Menu Management — VerifiedRestaurant Policy & Own-Restaurant Checks
+### =========================================================================
 
-###
-
+# Verified Restaurant 1 creates a menu item for its own restaurant -> 201 Created
 POST {{host}}/api/v1/menu-items
+Authorization: Bearer {{restaurant1Token}}
 Content-Type: application/json
 Accept: application/json
 
@@ -256,7 +616,52 @@ Accept: application/json
 
 ###
 
+# CROSS-ACCOUNT: Verified Restaurant 1 attempts to create a menu item for Restaurant 2 -> 403 Forbidden
 POST {{host}}/api/v1/menu-items
+Authorization: Bearer {{restaurant1Token}}
+Content-Type: application/json
+Accept: application/json
+
+{
+  "restaurantId": 2,
+  "name": "Unauthorized Item",
+  "category": "Food",
+  "price": 180.00
+}
+
+###
+
+# POLICY CHECK (Role + Claim): Unverified Restaurant 3 attempts to create a menu item -> 403 Forbidden
+POST {{host}}/api/v1/menu-items
+Authorization: Bearer {{unverifiedRestaurantToken}}
+Content-Type: application/json
+Accept: application/json
+
+{
+  "name": "Unverified Dish",
+  "category": "Food",
+  "price": 180.00
+}
+
+###
+
+# CROSS-ROLE: Courier attempts to create a menu item -> 403 Forbidden
+POST {{host}}/api/v1/menu-items
+Authorization: Bearer {{courier1Token}}
+Content-Type: application/json
+Accept: application/json
+
+{
+  "name": "Courier Dish",
+  "category": "Food",
+  "price": 180.00
+}
+
+###
+
+# Validation error -> 400 Bad Request
+POST {{host}}/api/v1/menu-items
+Authorization: Bearer {{restaurant1Token}}
 Content-Type: application/json
 Accept: application/json
 
@@ -268,20 +673,69 @@ Accept: application/json
 
 ###
 
+# CROSS-ACCOUNT: Verified Restaurant 2 attempts to delete Restaurant 1's menu item (ID 1) -> 403 Forbidden
+DELETE {{host}}/api/v1/menu-items/1
+Authorization: Bearer {{restaurant2Token}}
+Accept: application/json
+
+###
+
+# CROSS-ACCOUNT: Verified Restaurant 1 attempts to delete Restaurant 2's menu item (ID 4) -> 403 Forbidden
+DELETE {{host}}/api/v1/menu-items/4
+Authorization: Bearer {{restaurant1Token}}
+Accept: application/json
+
+###
+
+# POLICY CHECK (Role + Claim): Unverified Restaurant attempts to delete menu item -> 403 Forbidden
+DELETE {{host}}/api/v1/menu-items/1
+Authorization: Bearer {{unverifiedRestaurantToken}}
+Accept: application/json
+
+###
+
+# CROSS-ROLE: Courier attempts to delete menu item -> 403 Forbidden
 DELETE {{host}}/api/v1/menu-items/3
+Authorization: Bearer {{courier1Token}}
+Accept: application/json
+
+###
+
+# Verified Restaurant 1 deletes its own menu item (ID 3) -> 204 No Content
+DELETE {{host}}/api/v1/menu-items/3
+Authorization: Bearer {{restaurant1Token}}
 Accept: application/json
 
 ###
 
 DELETE {{host}}/api/v1/menu-items/999
+Authorization: Bearer {{restaurant1Token}}
 Accept: application/json
 
-###
+### =========================================================================
+### 7. Health & Diagnostics
+### =========================================================================
 
+# Anonymous health check -> 200 OK
 GET {{host}}/api/v1/health
 Accept: application/json
 
 ###
 
+# Unauthenticated health/error -> 401 Unauthorized
 GET {{host}}/api/v1/health/error
+Accept: application/json
+
+###
+
+# Non-admin health/error -> 403 Forbidden
+GET {{host}}/api/v1/health/error
+Authorization: Bearer {{customer1Token}}
+Accept: application/json
+
+###
+
+# Admin health/error -> 500 Internal Server Error
+GET {{host}}/api/v1/health/error
+Authorization: Bearer {{adminToken}}
 Accept: application/json

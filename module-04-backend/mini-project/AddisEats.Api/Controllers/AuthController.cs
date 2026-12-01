@@ -1,3 +1,4 @@
+using AddisEats.Api.Authorization;
 using AddisEats.Api.DTOs.Auth;
 using AddisEats.Api.Models;
 using AddisEats.Api.Services.Auth;
@@ -42,7 +43,7 @@ public class AuthController : ControllerBase
         {
             Name = request.Name.Trim(),
             Email = email,
-            Role = "Customer"
+            Role = UserRoles.Customer
         };
 
         user.PasswordHash =
@@ -85,13 +86,20 @@ public class AuthController : ControllerBase
 
         var expires = DateTime.UtcNow.AddMinutes(15);
 
-        var claims = new[]
+        var claims = new List<Claim>
         {
-            new Claim("sub", user.Id.ToString()),
-            new Claim("jti", Guid.NewGuid().ToString()),
-            new Claim("name", user.Name),
-            new Claim("role", user.Role)
+            new("sub", user.Id.ToString()),
+            new("jti", Guid.NewGuid().ToString()),
+            new("name", user.Name),
+            new("email", user.Email),
+            new("role", user.Role),
+            new("restaurant_verified", user.IsVerifiedRestaurant ? "true" : "false")
         };
+
+        if (user.RestaurantId.HasValue)
+        {
+            claims.Add(new Claim("restaurant_id", user.RestaurantId.Value.ToString()));
+        }
 
         var signingKey = new SymmetricSecurityKey(
             Encoding.UTF8.GetBytes(key));

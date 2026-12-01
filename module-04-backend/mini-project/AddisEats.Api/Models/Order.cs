@@ -79,6 +79,16 @@ public class Order
     public int Id { get; set; }
 
     /// <summary>
+    /// Identifier of the customer who placed the order.
+    /// </summary>
+    public Guid CustomerId { get; set; }
+
+    /// <summary>
+    /// Identifier of the courier assigned to deliver this order, if assigned.
+    /// </summary>
+    public Guid? CourierId { get; set; }
+
+    /// <summary>
     /// Identifier of the fulfilling restaurant.
     /// </summary>
     /// <example>1</example>

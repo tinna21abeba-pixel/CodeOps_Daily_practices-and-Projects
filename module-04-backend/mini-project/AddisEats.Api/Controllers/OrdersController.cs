@@ -1,8 +1,10 @@
 namespace AddisEats.Api.Controllers;
 
+using System.Security.Claims;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
 using AddisEats.Api.Common;
+using AddisEats.Api.Authorization;
 using AddisEats.Api.Models;
 using AddisEats.Api.Services;
 
@@ -10,15 +12,18 @@ using AddisEats.Api.Services;
 /// Places, queries, and transitions customer food orders.
 /// </summary>
 [ApiController]
+[Authorize]
 [Tags("Orders")]
 [Route("api/v1/[controller]")]
 public class OrdersController : ControllerBase
 {
     private readonly IOrderService _orderService;
+    private readonly IAuthorizationService _authorizationService;
 
-    public OrdersController(IOrderService orderService)
+    public OrdersController(IOrderService orderService, IAuthorizationService authorizationService)
     {
         _orderService = orderService;
+        _authorizationService = authorizationService;
     }
 
     /// <summary>
@@ -26,9 +31,13 @@ public class OrdersController : ControllerBase
     /// </summary>
     /// <returns>The full collection of orders.</returns>
     /// <response code="200">Returns the list of orders.</response>
-    [Authorize(Roles = "Admin")]
+    /// <response code="401">Authentication required.</response>
+    /// <response code="403">Authenticated user lacks administrator permissions.</response>
+    [Authorize(Roles = UserRoles.Admin)]
     [HttpGet]
     [ProducesResponseType(typeof(IEnumerable<Order>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     public IActionResult GetAll()
     {
         return Ok(_orderService.GetAll());
@@ -40,16 +49,26 @@ public class OrdersController : ControllerBase
     /// <param name="id">Unique order identifier.</param>
     /// <returns>The matching order details.</returns>
     /// <response code="200">Order found and returned.</response>
+    /// <response code="401">Authentication required.</response>
+    /// <response code="403">Caller does not own or fulfill this order.</response>
     /// <response code="404">No order exists with the specified ID.</response>
     [HttpGet("{id:int}")]
     [ProducesResponseType(typeof(Order), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
-    public ActionResult<Order> GetById(int id)
+    public async Task<ActionResult<Order>> GetById(int id)
     {
         var result = _orderService.GetById(id);
         if (result.IsFailure)
         {
             return ProblemDetailsHelper.CreateProblemResult(HttpContext, result.Error);
+        }
+
+        var authResult = await _authorizationService.AuthorizeAsync(User, result.Value!, OrderOperations.Read);
+        if (!authResult.Succeeded)
+        {
+            return Forbid();
         }
 
         return Ok(result.Value!);
@@ -62,19 +81,42 @@ public class OrdersController : ControllerBase
     /// <returns>The newly created order with Location header.</returns>
     /// <response code="201">Order placed successfully.</response>
     /// <response code="400">One or more fields failed validation.</response>
+    /// <response code="401">Authentication required.</response>
+    /// <response code="403">Only customer accounts may place orders for themselves.</response>
     /// <response code="404">The target restaurant does not exist.</response>
     /// <response code="409">The target restaurant is currently closed or inactive.</response>
     /// <response code="422">An ordered menu item is invalid or the total ETB amount is non-positive.</response>
-    [Authorize(Roles = "Customer")]
+    [Authorize(Roles = UserRoles.Customer)]
     [HttpPost]
     [ProducesResponseType(typeof(Order), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity)]
-    public IActionResult Create([FromBody] CreateOrderRequest request)
+    public async Task<IActionResult> Create([FromBody] CreateOrderRequest request)
     {
-        var result = _orderService.Place(request);
+        var userIdClaim = User.FindFirst("sub")?.Value
+            ?? User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        if (!Guid.TryParse(userIdClaim, out var customerId))
+        {
+            return Forbid();
+        }
+
+        var draftOrder = new Order
+        {
+            CustomerId = customerId,
+            RestaurantId = request.RestaurantId
+        };
+
+        var authResult = await _authorizationService.AuthorizeAsync(User, draftOrder, OrderOperations.Create);
+        if (!authResult.Succeeded)
+        {
+            return Forbid();
+        }
+
+        var result = _orderService.Place(request, customerId);
         if (result.IsFailure)
         {
             return ProblemDetailsHelper.CreateProblemResult(HttpContext, result.Error);
@@ -92,15 +134,36 @@ public class OrdersController : ControllerBase
     /// <returns>The updated order.</returns>
     /// <response code="200">Order status updated successfully.</response>
     /// <response code="400">The status payload failed validation.</response>
+    /// <response code="401">Authentication required.</response>
+    /// <response code="403">Caller is not permitted to perform this status transition on this order.</response>
     /// <response code="404">No order exists with the specified ID.</response>
     /// <response code="409">The order has already been delivered and cannot be cancelled.</response>
+    [Authorize(Roles = $"{UserRoles.Customer},{UserRoles.Restaurant},{UserRoles.Courier},{UserRoles.Admin}")]
     [HttpPatch("{id:int}/status")]
     [ProducesResponseType(typeof(Order), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ValidationProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
-    public IActionResult UpdateStatus(int id, [FromBody] UpdateOrderStatusRequest request)
+    public async Task<IActionResult> UpdateStatus(int id, [FromBody] UpdateOrderStatusRequest request)
     {
+        var existing = _orderService.GetById(id);
+        if (existing.IsFailure)
+        {
+            return ProblemDetailsHelper.CreateProblemResult(HttpContext, existing.Error);
+        }
+
+        var requirement = request.Status == OrderStatus.Cancelled
+            ? OrderOperations.Cancel
+            : OrderOperations.UpdateStatus(request.Status);
+
+        var authResult = await _authorizationService.AuthorizeAsync(User, existing.Value!, requirement);
+        if (!authResult.Succeeded)
+        {
+            return Forbid();
+        }
+
         var result = _orderService.UpdateStatus(id, request.Status);
         if (result.IsFailure)
         {
@@ -113,28 +176,17 @@ public class OrdersController : ControllerBase
     /// <summary>
     /// Retrieves all orders for administrative review.
     /// </summary>
-    /// <param name="authorization">Bearer authorization header containing an admin token.</param>
     /// <returns>All orders when authorized as an administrator.</returns>
     /// <response code="200">Admin authorization succeeded; returns all orders.</response>
-    /// <response code="401">Missing Authorization header.</response>
-    /// <response code="403">Provided token lacks administrator permissions.</response>
-    [Authorize(Roles = "Admin")]
+    /// <response code="401">Authentication required.</response>
+    /// <response code="403">Authenticated user lacks administrator permissions.</response>
+    [Authorize(Roles = UserRoles.Admin)]
     [HttpGet("admin")]
     [ProducesResponseType(typeof(IEnumerable<Order>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
-    public IActionResult GetAdminOrders([FromHeader(Name = "Authorization")] string? authorization)
+    public IActionResult GetAdminOrders()
     {
-        if (string.IsNullOrWhiteSpace(authorization))
-        {
-            return ProblemDetailsHelper.CreateProblemResult(HttpContext, Error.Unauthorized());
-        }
-
-        if (!authorization.Contains("AdminToken", StringComparison.OrdinalIgnoreCase))
-        {
-            return ProblemDetailsHelper.CreateProblemResult(HttpContext, Error.PermissionDenied());
-        }
-
         return Ok(_orderService.GetAll());
     }
 }

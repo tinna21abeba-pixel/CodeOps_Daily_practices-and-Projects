@@ -1,0 +1,11 @@
+
+Order confirmed
+    dear: {{customerName}}
+
+    Your Addis Eats order hS BEEN COnfirmed
+    Order reference {{orderReference}}
+    order time: {{orderTime}}
+    total: string{{totalETB}}
+
+thank you for choosing Addis Eats
+    

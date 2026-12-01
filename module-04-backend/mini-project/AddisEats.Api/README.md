@@ -663,3 +663,86 @@ info: AddisEats.Api.Middleware.ApiKeyMiddleware[0]
 - [x] Zero scoped services injected into any middleware constructor.
 - [x] Pipeline arranged in canonical order with `UseRateLimiter`, `UseAuthentication`, and `UseAuthorization` positioned and commented.
 - [x] Canonical and deliberately reordered pipeline log outputs recorded in `README.md`.
+
+---
+
+## Week 13 Capstone — Authorization, Policies & Resource-Based Permissions
+
+### Authorization Architecture
+
+1. **Global `FallbackPolicy` (`Program.cs`)**
+   - Configured `options.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build();` so any endpoint without explicit `[AllowAnonymous]` requires an authenticated caller by default.
+2. **Controller-Level `[Authorize]` with Explicit `[AllowAnonymous]` Exceptions**
+   - `RestaurantsController`, `MenuController`, `OrdersController`, `PaymentController`, and `HealthController` are decorated with `[Authorize]` at controller level.
+   - Public discovery, login/registration (`AuthController`), and `GET /api/v1/health` declare explicit `[AllowAnonymous]`.
+   - Every endpoint is either explicitly protected (`[Authorize(...)]` / controller `[Authorize]`) or explicitly `[AllowAnonymous]`.
+3. **Named Policy Combining Role + Claim (`Program.cs`)**
+   - `"VerifiedRestaurant"`: requires `Role == "Restaurant"` **and** `Claim("restaurant_verified", "true")`.
+   - Enforced on `POST /api/v1/menu-items` and `DELETE /api/v1/menu-items/{id}`. Unverified restaurant accounts receive `403 Forbidden`.
+4. **Resource-Based Authorization Handlers (`Authorization/`)**
+   - `OrderOwnerHandler`: enforces `"Own only"` customer ownership for `OrderOperations.Read`, `OrderOperations.Create`, `OrderOperations.Cancel`, and `OrderOperations.Pay` (`order.CustomerId == sub`).
+   - `RestaurantOrderHandler`: enforces `"Own restaurant"` ownership for `OrderOperations.Read`, `OrderOperations.Cancel`, and `OrderStatusAuthorizationRequirement` (`order.RestaurantId == restaurant_id`).
+   - `CourierOrderHandler`: enforces `"Assigned only"` courier access for `OrderOperations.Read` and delivery status transitions (`Delivering` / `Delivered`) when `order.CourierId == sub`.
+   - `AdminOrderHandler`: grants `"Admin"` full read, cancellation, and status-update access across orders.
+   - `MenuOwnerHandler`: enforces `"Own restaurant"` ownership on `MenuOperations.Manage` (`menuItem.RestaurantId == restaurant_id`) for `POST /api/v1/menu-items` and `DELETE /api/v1/menu-items/{id}`.
+5. **Consistent `401` and `403` `ProblemDetails` Responses**
+   - Permissions failures always return `Forbid()` (`403 PERMISSION_DENIED`), never `401 Unauthorized`.
+   - `JwtBearerEvents.OnChallenge` (`401 UNAUTHORIZED`) and `JwtBearerEvents.OnForbidden` (`403 PERMISSION_DENIED`) return standardized RFC 7807 `ProblemDetails` responses with `code` and `traceId`.
+   - Swagger (`[ProducesResponseType]` and XML `<response>` tags) documents `401` and `403` on every affected endpoint and registers the `Bearer` security scheme.
+
+---
+
+### Complete Permission Matrix
+
+| Endpoint | Anonymous | Customer | Restaurant | Courier | Admin | Policy / Handler |
+|---|---|---|---|---|---|---|
+| `POST /api/v1/auth/register` | Yes | Yes | Yes | Yes | Yes | `[AllowAnonymous]` |
+| `POST /api/v1/auth/login` | Yes | Yes | Yes | Yes | Yes | `[AllowAnonymous]` |
+| `GET /api/v1/health` | Yes | Yes | Yes | Yes | Yes | `[AllowAnonymous]` |
+| `GET /api/v1/health/slow` | No (401) | No (403) | No (403) | No (403) | Yes | `[Authorize(Roles = "Admin")]` |
+| `GET /api/v1/health/error` | No (401) | No (403) | No (403) | No (403) | Yes | `[Authorize(Roles = "Admin")]` |
+| `GET /api/v1/restaurants` | Yes | Yes | Yes | Yes | Yes | `[AllowAnonymous]` |
+| `GET /api/v1/restaurants/{id}` | Yes | Yes | Yes | Yes | Yes | `[AllowAnonymous]` |
+| `GET /api/v1/restaurants/{id}/menu` | Yes | Yes | Yes | Yes | Yes | `[AllowAnonymous]` |
+| `GET /api/v1/restaurants/{id}/menu-items` | Yes | Yes | Yes | Yes | Yes | `[AllowAnonymous]` |
+| `GET /api/v1/menu-items` | Yes | Yes | Yes | Yes | Yes | `[AllowAnonymous]` |
+| `GET /api/v1/menu-items/{id}` | Yes | Yes | Yes | Yes | Yes | `[AllowAnonymous]` |
+| `POST /api/v1/menu-items` | No (401) | No (403) | Own restaurant (verified only; 403 otherwise) | No (403) | No (403) | `VerifiedRestaurant` policy + `MenuOwnerHandler` |
+| `DELETE /api/v1/menu-items/{id}` | No (401) | No (403) | Own restaurant (verified only; 403 otherwise) | No (403) | No (403) | `VerifiedRestaurant` policy + `MenuOwnerHandler` |
+| `GET /api/v1/orders` | No (401) | No (403) | No (403) | No (403) | Yes | `[Authorize(Roles = "Admin")]` |
+| `GET /api/v1/orders/admin` | No (401) | No (403) | No (403) | No (403) | Yes | `[Authorize(Roles = "Admin")]` |
+| `GET /api/v1/orders/{id}` | No (401) | Own only | Own restaurant | Assigned only | Yes | `OrderOperations.Read` (`OrderOwnerHandler`, `RestaurantOrderHandler`, `CourierOrderHandler`, `AdminOrderHandler`) |
+| `POST /api/v1/orders` | No (401) | Own only | No (403) | No (403) | No (403) | `[Authorize(Roles = "Customer")]` + `OrderOperations.Create` (`OrderOwnerHandler`) |
+| `PATCH /api/v1/orders/{id}/status` | No (401) | Own only (Cancel only; 403 otherwise) | Own restaurant | Assigned only (`Delivering` / `Delivered` only; 403 otherwise) | Yes | `OrderOperations.Cancel` / `OrderOperations.UpdateStatus` (`OrderOwnerHandler`, `RestaurantOrderHandler`, `CourierOrderHandler`, `AdminOrderHandler`) |
+| `POST /api/v1/payment` | No (401) | Yes | No (403) | No (403) | No (403) | `[Authorize(Roles = "Customer")]` |
+| `POST /api/v1/orders/{orderId}/payments` | No (401) | Own only | No (403) | No (403) | No (403) | `[Authorize(Roles = "Customer")]` + `OrderOperations.Pay` (`OrderOwnerHandler`) |
+| `GET /api/v1/payment` | No (401) | Yes | No (403) | No (403) | No (403) | `[Authorize(Roles = "Customer")]` |
+| `GET /api/v1/partner` | No (401 without `X-API-Key`) | Yes (with `X-API-Key`) | Yes (with `X-API-Key`) | Yes (with `X-API-Key`) | Yes (with `X-API-Key`) | `ApiKeyMiddleware` (`app.Map("/api/v1/partner")`) |
+
+---
+
+### Seeded Test Accounts (for `.http` and Swagger Verification)
+
+| Role | Email | Password | Claims / Scope |
+|---|---|---|---|
+| `Customer` | `customer1@addiseats.et` | `Password123!` | `sub = 11111111-...` (owns Order `1`) |
+| `Customer` | `customer2@addiseats.et` | `Password123!` | `sub = 22222222-...` (owns Order `2`) |
+| `Restaurant` | `yod@addiseats.et` | `Password123!` | `restaurant_id = 1`, `restaurant_verified = true` |
+| `Restaurant` | `kategna@addiseats.et` | `Password123!` | `restaurant_id = 2`, `restaurant_verified = true` |
+| `Restaurant` | `unverified@addiseats.et` | `Password123!` | `restaurant_id = 3`, `restaurant_verified = false` |
+| `Courier` | `courier1@addiseats.et` | `Password123!` | `sub = 66666666-...` (assigned Order `1`) |
+| `Courier` | `courier2@addiseats.et` | `Password123!` | `sub = 77777777-...` (assigned Order `2`) |
+| `Admin` | `admin@addiseats.et` | `AdminPass123!` | Full admin access |
+
+---
+
+### Week 13 Capstone Checklist
+
+- [x] Permission matrix in `README.md` with every cell filled.
+- [x] `[Authorize]` at controller level on all resource controllers with explicit `[AllowAnonymous]` exceptions.
+- [x] `FallbackPolicy` requiring an authenticated user by default.
+- [x] Named policy `"VerifiedRestaurant"` combining `Role = "Restaurant"` and `Claim("restaurant_verified", "true")`.
+- [x] Resource handlers enforcing every `"Own only"`, `"Own restaurant"`, and `"Assigned only"` cell (`OrderOwnerHandler`, `RestaurantOrderHandler`, `CourierOrderHandler`, `AdminOrderHandler`, `MenuOwnerHandler`).
+- [x] `Forbid()` (`403`) used for every permissions failure; no endpoint returns `401` for a permissions failure.
+- [x] `401` and `403` documented in Swagger on every affected endpoint.
+- [x] `.http` files extended with cross-account attempts for every resource-protected endpoint.

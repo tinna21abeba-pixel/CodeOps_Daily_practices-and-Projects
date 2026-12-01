@@ -2,6 +2,7 @@ namespace AddisEats.Api.Services;
 
 using AddisEats.Api.Common;
 using AddisEats.Api.Models;
+using AddisEats.Api.Services.Auth;
 using Microsoft.Extensions.Logging;
 
 public class OrderService : IOrderService
@@ -11,6 +12,8 @@ public class OrderService : IOrderService
         new Order
         {
             Id = 1,
+            CustomerId = InMemoryUserRepository.Customer1Id,
+            CourierId = InMemoryUserRepository.Courier1Id,
             RestaurantId = 1,
             CustomerName = "Abebe Kebede",
             CustomerPhone = "+251911234567",
@@ -29,6 +32,8 @@ public class OrderService : IOrderService
         new Order
         {
             Id = 2,
+            CustomerId = InMemoryUserRepository.Customer2Id,
+            CourierId = InMemoryUserRepository.Courier2Id,
             RestaurantId = 2,
             CustomerName = "Tadesse Belay",
             CustomerPhone = "+251911234568",
@@ -74,7 +79,7 @@ public class OrderService : IOrderService
         return _orders;
     }
 
-    public Result<Order> Place(CreateOrderRequest request)
+    public Result<Order> Place(CreateOrderRequest request, Guid customerId)
     {
         _logger.LogDebug(
             "Placing order for restaurant {RestaurantId} with {ItemCount} line items and IsDelivery {IsDelivery}",
@@ -154,6 +159,7 @@ public class OrderService : IOrderService
         var order = new Order
         {
             Id = nextId,
+            CustomerId = customerId,
             RestaurantId = request.RestaurantId,
             CustomerName = request.CustomerName,
             CustomerPhone = request.CustomerPhone,
