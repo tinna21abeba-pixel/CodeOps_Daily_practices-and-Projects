@@ -218,10 +218,11 @@ public class CreateOrderRequest : IValidatableObject
     public decimal? TipEtb { get; set; }
 
     /// <summary>
-    /// Non-empty list of menu items and quantities to order.
+    /// Non-empty list of menu items and quantities to order (at most 50 line items).
     /// </summary>
     [Required(ErrorMessage = "Order items list is required.")]
     [MinLength(1, ErrorMessage = "Order must contain at least one item.")]
+    [MaxLength(50, ErrorMessage = "Order cannot contain more than 50 items.")]
     public List<OrderItemRequest> Items { get; set; } = new();
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)

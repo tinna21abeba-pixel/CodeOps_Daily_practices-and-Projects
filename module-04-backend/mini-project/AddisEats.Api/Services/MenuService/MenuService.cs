@@ -142,7 +142,7 @@ public class MenuService : IMenuService, AddisEats.Api.MenuItemServices.IMenuIte
 
     public Result<MenuItem> Add(CreateMenuItemRequest request)
     {
-        return Add(request, request.RestaurantId ?? 1);
+        return Add(request, 1);
     }
 
     public Result<MenuItem> Add(CreateMenuItemRequest request, int restaurantId)
@@ -162,9 +162,7 @@ public class MenuService : IMenuService, AddisEats.Api.MenuItemServices.IMenuIte
         lock (_menuItems)
         {
             int nextId = _menuItems.Count > 0 ? _menuItems.Max(m => m.Id) + 1 : 1;
-            decimal priceWithVat = request.PriceWithVat.HasValue && request.PriceWithVat.Value > 0m
-                ? request.PriceWithVat.Value
-                : Math.Round(request.Price * 1.15m, 2);
+            decimal priceWithVat = Math.Round(request.Price * 1.15m, 2);
 
             var item = new MenuItem
             {

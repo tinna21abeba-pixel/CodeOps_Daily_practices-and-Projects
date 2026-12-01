@@ -51,8 +51,11 @@ public class MenuController : ControllerBase
         [FromQuery] int? page = null,
         [FromQuery] int? pageSize = null)
     {
+        const int maxPage = 1000;
         const int maxPageSize = 50;
-        int currentPage = page.HasValue && page.Value > 0 ? page.Value : 1;
+        int currentPage = page.HasValue
+            ? (page.Value > maxPage ? maxPage : (page.Value < 1 ? 1 : page.Value))
+            : 1;
         int currentPageSize = pageSize.HasValue
             ? (pageSize.Value > maxPageSize ? maxPageSize : (pageSize.Value < 1 ? 1 : pageSize.Value))
             : _options.DefaultPageSize;
@@ -102,12 +105,8 @@ public class MenuController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity)]
     public async Task<ActionResult<MenuItem>> Create([FromBody] CreateMenuItemRequest request)
     {
-        int targetRestaurantId;
-        if (request.RestaurantId.HasValue)
-        {
-            targetRestaurantId = request.RestaurantId.Value;
-        }
-        else if (!int.TryParse(User.FindFirstValue("restaurant_id"), out targetRestaurantId))
+        if (!int.TryParse(User.FindFirstValue("restaurant_id"), out var targetRestaurantId) ||
+            targetRestaurantId <= 0)
         {
             return Forbid();
         }

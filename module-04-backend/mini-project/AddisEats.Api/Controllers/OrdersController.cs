@@ -3,6 +3,7 @@ namespace AddisEats.Api.Controllers;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.RateLimiting;
 using AddisEats.Api.Common;
 using AddisEats.Api.Authorization;
 using AddisEats.Api.Models;
@@ -13,6 +14,7 @@ using AddisEats.Api.Services;
 /// </summary>
 [ApiController]
 [Authorize]
+[EnableRateLimiting("orders")]
 [Tags("Orders")]
 [Route("api/v1/[controller]")]
 public class OrdersController : ControllerBase

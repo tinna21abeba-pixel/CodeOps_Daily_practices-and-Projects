@@ -602,31 +602,19 @@ Accept: application/json
 ### 6. Menu Management — VerifiedRestaurant Policy & Own-Restaurant Checks
 ### =========================================================================
 
-# Verified Restaurant 1 creates a menu item for its own restaurant -> 201 Created
+# Verified Restaurant 1 creates a menu item (hostile body id/restaurantId/priceWithVat ignored) -> 201 Created
 POST {{host}}/api/v1/menu-items
 Authorization: Bearer {{restaurant1Token}}
 Content-Type: application/json
 Accept: application/json
 
 {
+  "id": 999,
+  "restaurantId": 2,
   "name": "Beyaynetu",
   "category": "Food",
-  "price": 180.00
-}
-
-###
-
-# CROSS-ACCOUNT: Verified Restaurant 1 attempts to create a menu item for Restaurant 2 -> 403 Forbidden
-POST {{host}}/api/v1/menu-items
-Authorization: Bearer {{restaurant1Token}}
-Content-Type: application/json
-Accept: application/json
-
-{
-  "restaurantId": 2,
-  "name": "Unauthorized Item",
-  "category": "Food",
-  "price": 180.00
+  "price": 180.00,
+  "priceWithVat": 1.00
 }
 
 ###
@@ -738,4 +726,109 @@ Accept: application/json
 # Admin health/error -> 500 Internal Server Error
 GET {{host}}/api/v1/health/error
 Authorization: Bearer {{adminToken}}
+Accept: application/json
+
+### =========================================================================
+### 8. Hostile Requests — Over-Posting, CORS, Caps, & Rate Limiting
+### =========================================================================
+
+# HOSTILE: Role escalation / identity injection on registration (role/id/isVerifiedRestaurant ignored -> created as Customer)
+POST {{host}}/api/v1/auth/register
+Content-Type: application/json
+Accept: application/json
+
+{
+  "id": "00000000-0000-0000-0000-000000000999",
+  "name": "Hostile Escalator",
+  "email": "hostile@addiseats.et",
+  "password": "Password123!",
+  "role": "Admin",
+  "restaurantId": 1,
+  "isVerifiedRestaurant": true
+}
+
+###
+
+# HOSTILE: Over-posting customerId, deliveryFee, status, and totalEtb on order creation (all ignored by server)
+POST {{host}}/api/v1/orders
+Authorization: Bearer {{customer1Token}}
+Content-Type: application/json
+Accept: application/json
+
+{
+  "customerId": "22222222-2222-2222-2222-222222222222",
+  "restaurantId": 1,
+  "customerName": "Abebe Kebede",
+  "customerPhone": "+251911234567",
+  "deliveryAddress": "Cameroon St, Bole",
+  "isDelivery": true,
+  "deliveryFee": 0.00,
+  "totalAmount": 1.00,
+  "totalEtb": 1.00,
+  "status": "Delivered",
+  "items": [
+    {
+      "menuItemId": 101,
+      "unitPrice": 1.00,
+      "quantity": 1
+    }
+  ]
+}
+
+###
+
+# HOSTILE: CORS preflight from untrusted origin (no Access-Control-Allow-Origin returned)
+OPTIONS {{host}}/api/v1/restaurants
+Origin: https://evil.example
+Access-Control-Request-Method: GET
+
+###
+
+# HOSTILE: CORS preflight from allowed origin in configuration (Access-Control-Allow-Origin echoed)
+OPTIONS {{host}}/api/v1/restaurants
+Origin: http://localhost:5173
+Access-Control-Request-Method: GET
+
+###
+
+# HOSTILE: Areas collection cap (>10 areas) -> 400 Bad Request
+GET {{host}}/api/v1/restaurants?areas=A1&areas=A2&areas=A3&areas=A4&areas=A5&areas=A6&areas=A7&areas=A8&areas=A9&areas=A10&areas=A11
+Accept: application/json
+
+###
+
+# HOSTILE: Page/limit bounds check -> clamped (Page 1..1000, Limit 1..50; out-of-range rejected or clamped)
+GET {{host}}/api/v1/restaurants?page=-5&limit=500
+Accept: application/json
+
+###
+
+# HOSTILE: Menu pagination clamped (page=99999&pageSize=500 -> page=1000, pageSize=50)
+GET {{host}}/api/v1/menu-items?page=99999&pageSize=500
+Accept: application/json
+
+###
+
+# HOSTILE: Forged JWT signed with old committed key -> 401 Unauthorized
+GET {{host}}/api/v1/orders/1
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMTExMTExMS0xMTExLTExMTEtMTExMS0xMTExMTExMTExMTEiLCJyb2xlIjoiQWRtaW4ifQ.invalidSignatureFromOldKey
+Accept: application/json
+
+###
+
+# HOSTILE: Auth brute-force burst (repeat >10 times/min -> 429 Too Many Requests + Retry-After header)
+POST {{host}}/api/v1/auth/login
+Content-Type: application/json
+Accept: application/json
+
+{
+  "email": "customer1@addiseats.et",
+  "password": "WrongPassword!"
+}
+
+###
+
+# HOSTILE: Order flood burst (repeat >10 times/min per user -> 429 Too Many Requests + Retry-After header)
+GET {{host}}/api/v1/orders/1
+Authorization: Bearer {{customer1Token}}
 Accept: application/json

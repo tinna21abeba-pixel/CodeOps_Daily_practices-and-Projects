@@ -9,19 +9,6 @@ using AddisEats.Api.Validation;
 public class CreateMenuItemRequest
 {
     /// <summary>
-    /// Optional explicit identifier for the menu item.
-    /// </summary>
-    /// <example>107</example>
-    public int? Id { get; set; }
-
-    /// <summary>
-    /// Optional target restaurant identifier; defaults to the authenticated restaurant owner's restaurant.
-    /// </summary>
-    /// <example>1</example>
-    [Range(1, int.MaxValue, ErrorMessage = "Restaurant ID must be greater than zero.")]
-    public int? RestaurantId { get; set; }
-
-    /// <summary>
     /// Dish or drink name (2 to 100 characters).
     /// </summary>
     /// <example>Special Kitfo</example>
@@ -45,10 +32,4 @@ public class CreateMenuItemRequest
     [Required(ErrorMessage = "Price is required.")]
     [EtbAmount(ErrorMessage = "Price must be a positive ETB amount with at most two decimal places.")]
     public decimal Price { get; set; }
-
-    /// <summary>
-    /// Optional VAT-inclusive price in ETB; computed as Price * 1.15 when omitted.
-    /// </summary>
-    /// <example>437.00</example>
-    public decimal? PriceWithVat { get; set; }
 }

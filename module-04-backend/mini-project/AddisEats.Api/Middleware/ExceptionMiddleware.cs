@@ -22,29 +22,53 @@ public class ExceptionMiddleware
         {
             await _next(context);
         }
+        catch (BadHttpRequestException ex) when (ex.StatusCode == StatusCodes.Status413PayloadTooLarge)
+        {
+            var traceId = Activity.Current?.Id ?? context.TraceIdentifier;
+            _logger.LogWarning(ex, "Request payload exceeded size limit. TraceId: {TraceId}", traceId);
+            await WriteProblemAsync(
+                context,
+                traceId,
+                StatusCodes.Status413PayloadTooLarge,
+                "https://addiseats.et/errors/payload-too-large",
+                "PAYLOAD_TOO_LARGE",
+                "Request body is too large. The maximum allowed request body size is 2 MB.");
+        }
         catch (Exception ex)
         {
             var traceId = Activity.Current?.Id ?? context.TraceIdentifier;
             _logger.LogError(ex, "Unhandled exception occurred. TraceId: {TraceId}", traceId);
-            await HandleExceptionAsync(context, traceId);
+            await WriteProblemAsync(
+                context,
+                traceId,
+                (int)HttpStatusCode.InternalServerError,
+                "https://addiseats.et/errors/internal-server-error",
+                "INTERNAL_SERVER_ERROR",
+                "An unexpected error occurred on the server. Please contact support with the trace identifier.");
         }
     }
 
-    private static Task HandleExceptionAsync(HttpContext context, string traceId)
+    private static Task WriteProblemAsync(
+        HttpContext context,
+        string traceId,
+        int statusCode,
+        string type,
+        string code,
+        string detail)
     {
         context.Response.ContentType = "application/problem+json";
-        context.Response.StatusCode = (int)HttpStatusCode.InternalServerError;
+        context.Response.StatusCode = statusCode;
 
         var problemDetails = new ProblemDetails
         {
-            Type = "https://addiseats.et/errors/internal-server-error",
-            Title = "INTERNAL_SERVER_ERROR",
-            Status = StatusCodes.Status500InternalServerError,
-            Detail = "An unexpected error occurred on the server. Please contact support with the trace identifier.",
+            Type = type,
+            Title = code,
+            Status = statusCode,
+            Detail = detail,
             Instance = context.Request.Path
         };
 
-        problemDetails.Extensions["code"] = "INTERNAL_SERVER_ERROR";
+        problemDetails.Extensions["code"] = code;
         problemDetails.Extensions["traceId"] = traceId;
 
         var options = new JsonSerializerOptions
