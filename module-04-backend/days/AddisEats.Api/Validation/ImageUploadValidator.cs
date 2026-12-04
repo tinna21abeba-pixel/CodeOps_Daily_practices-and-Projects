@@ -47,12 +47,16 @@ public static class ImageUploadValidator
     }
 
     public static async Task<Result<bool>> ValidateSignatureAsync(
-        IFormFile file,
+        Stream stream,
         string extension,
         CancellationToken cancellationToken = default)
     {
-        await using var stream = file.OpenReadStream();
         var valid = await HasValidSignatureAsync(stream, extension, cancellationToken);
+        if (stream.CanSeek)
+        {
+            stream.Position = 0;
+        }
+
         return valid
             ? Result<bool>.Success(true)
             : Result<bool>.Failure(Error.InvalidFileSignature());
