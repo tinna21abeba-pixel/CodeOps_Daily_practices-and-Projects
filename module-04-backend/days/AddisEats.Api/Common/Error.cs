@@ -57,4 +57,19 @@ public record Error(string Code, string Message, int StatusCode = 400)
 
     public static Error RefreshTokenExpired(string detail = "This refresh token has expired. Please sign in again.") =>
         new("REFRESH_TOKEN_EXPIRED", detail, 401);
+
+    public static Error FileRequired(string detail = "An upload file is required.") =>
+        new("FILE_REQUIRED", detail, 400);
+
+    public static Error FileEmpty(string detail = "Uploaded file must not be empty.") =>
+        new("FILE_EMPTY", detail, 400);
+
+    public static Error FileTooLarge(long maxBytes) =>
+        new("FILE_TOO_LARGE", $"Uploaded file exceeds the maximum allowed size of {maxBytes / (1024 * 1024)} MB.", 413);
+
+    public static Error InvalidFileExtension(string extension) =>
+        new("INVALID_FILE_EXTENSION", $"File extension '{extension}' is not allowed. Allowed extensions: .jpg, .jpeg, .png, .webp.", 400);
+
+    public static Error InvalidContentType(string contentType) =>
+        new("INVALID_CONTENT_TYPE", $"Declared content type '{contentType}' is not allowed or does not match the file extension.", 415);
 }

@@ -5,6 +5,7 @@ using System.Security.Claims;
 using AddisEats.Api.Common;
 using AddisEats.Api.Models;
 using AddisEats.Api.Services;
+using AddisEats.Api.Validation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -14,7 +15,6 @@ using Microsoft.AspNetCore.Mvc;
 [Route("api/v1/menu-items")]
 public class MenuItemsController : ControllerBase
 {
-    private const long MaxPhotoBytes = 5 * 1024 * 1024;
     private readonly IRestaurantService _restaurantService;
     private readonly IFileStorage _fileStorage;
 
@@ -26,7 +26,7 @@ public class MenuItemsController : ControllerBase
 
     [HttpPost("{id:int}/photo")]
     [Authorize(Roles = UserRoles.Restaurant)]
-    [RequestSizeLimit(MaxPhotoBytes)]
+    [RequestSizeLimit(ImageUploadValidator.MaxImageBytes)]
     [Consumes("multipart/form-data")]
     [ProducesResponseType(typeof(FileUploadResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
@@ -34,6 +34,7 @@ public class MenuItemsController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status413PayloadTooLarge)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status415UnsupportedMediaType)]
     public async Task<IActionResult> UploadPhoto(int id, IFormFile? file, CancellationToken cancellationToken)
     {
         var userIdValue = User.FindFirstValue(JwtRegisteredClaimNames.Sub)
@@ -55,18 +56,19 @@ public class MenuItemsController : ControllerBase
             return FailureProblem(Error.PermissionDenied("You do not own the restaurant for this menu item."));
         }
 
-        if (file is null || file.Length == 0)
+        var validation = ImageUploadValidator.ValidateMetadata(file);
+        if (validation.IsFailure)
         {
-            return FailureProblem(Error.ValidationFailed("Photo file is required."));
+            return FailureProblem(validation.Error);
         }
 
-        var extension = Path.GetExtension(file.FileName);
-        var storageKey = $"menu-items/{id}{extension}";
+        var validated = validation.Value!;
+        var storageKey = $"menu-items/{id}{validated.Extension}";
 
-        await using var stream = file.OpenReadStream();
+        await using var stream = file!.OpenReadStream();
         await _fileStorage.SaveAsync(storageKey, stream, cancellationToken);
 
-        return Ok(new FileUploadResponse(id, storageKey, file.ContentType, file.Length));
+        return Ok(new FileUploadResponse(id, storageKey, validated.ContentType, file.Length));
     }
 
     private ObjectResult FailureProblem(Error error)
