@@ -72,4 +72,7 @@ public record Error(string Code, string Message, int StatusCode = 400)
 
     public static Error InvalidContentType(string contentType) =>
         new("INVALID_CONTENT_TYPE", $"Declared content type '{contentType}' is not allowed or does not match the file extension.", 415);
+
+    public static Error InvalidFileSignature() =>
+        new("INVALID_FILE_SIGNATURE", "File signature bytes do not match the declared image format.", 400);
 }

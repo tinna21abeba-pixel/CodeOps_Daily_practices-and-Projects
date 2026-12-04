@@ -45,6 +45,50 @@ public static class ImageUploadValidator
 
         return Result<ValidatedImageUpload>.Success(new ValidatedImageUpload(extension, expectedContentType));
     }
+
+    public static async Task<Result<bool>> ValidateSignatureAsync(
+        IFormFile file,
+        string extension,
+        CancellationToken cancellationToken = default)
+    {
+        await using var stream = file.OpenReadStream();
+        var valid = await HasValidSignatureAsync(stream, extension, cancellationToken);
+        return valid
+            ? Result<bool>.Success(true)
+            : Result<bool>.Failure(Error.InvalidFileSignature());
+    }
+
+    public static async Task<bool> HasValidSignatureAsync(
+        Stream stream,
+        string extension,
+        CancellationToken cancellationToken = default)
+    {
+        var header = new byte[12];
+        var totalRead = 0;
+
+        while (totalRead < header.Length)
+        {
+            var read = await stream.ReadAsync(header.AsMemory(totalRead, header.Length - totalRead), cancellationToken);
+            if (read == 0)
+            {
+                break;
+            }
+
+            totalRead += read;
+        }
+
+        return extension.ToLowerInvariant() switch
+        {
+            ".jpg" or ".jpeg" => totalRead >= 3 && header[0] == 0xFF && header[1] == 0xD8 && header[2] == 0xFF,
+            ".png" => totalRead >= 8 &&
+                      header[0] == 0x89 && header[1] == 0x50 && header[2] == 0x4E && header[3] == 0x47 &&
+                      header[4] == 0x0D && header[5] == 0x0A && header[6] == 0x1A && header[7] == 0x0A,
+            ".webp" => totalRead >= 12 &&
+                       header[0] == 0x52 && header[1] == 0x49 && header[2] == 0x46 && header[3] == 0x46 &&
+                       header[8] == 0x57 && header[9] == 0x45 && header[10] == 0x42 && header[11] == 0x50,
+            _ => false
+        };
+    }
 }
 
 public record ValidatedImageUpload(string Extension, string ContentType);

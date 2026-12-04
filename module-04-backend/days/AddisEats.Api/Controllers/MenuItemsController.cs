@@ -63,6 +63,12 @@ public class MenuItemsController : ControllerBase
         }
 
         var validated = validation.Value!;
+        var signatureResult = await ImageUploadValidator.ValidateSignatureAsync(file!, validated.Extension, cancellationToken);
+        if (signatureResult.IsFailure)
+        {
+            return FailureProblem(signatureResult.Error);
+        }
+
         var storageKey = $"menu-items/{id}{validated.Extension}";
 
         await using var stream = file!.OpenReadStream();

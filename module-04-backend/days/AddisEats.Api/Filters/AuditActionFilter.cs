@@ -61,6 +61,22 @@ public class AuditActionFilter : IActionFilter
                 continue;
             }
 
+            if (value is CancellationToken)
+            {
+                continue;
+            }
+
+            if (value is IFormFile formFile)
+            {
+                root[key] = new JsonObject
+                {
+                    ["fileName"] = formFile.FileName,
+                    ["contentType"] = formFile.ContentType,
+                    ["length"] = formFile.Length
+                };
+                continue;
+            }
+
             var node = JsonSerializer.SerializeToNode(value);
             root[key] = SanitizeNode(node);
         }
