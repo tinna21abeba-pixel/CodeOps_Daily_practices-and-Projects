@@ -22,6 +22,9 @@ public record Error(string Code, string Message, int StatusCode = 400)
     public static Error RestaurantNotFound(int id) =>
         new("RESTAURANT_NOT_FOUND", $"The requested restaurant with ID {id} could not be found.", 404);
 
+    public static Error MenuItemNotFound(int id) =>
+        new("MENU_ITEM_NOT_FOUND", $"The requested menu item with ID {id} could not be found.", 404);
+
     public static Error OrderNotFound(int id) =>
         new("ORDER_NOT_FOUND", $"The requested order with ID {id} could not be found.", 404);
 

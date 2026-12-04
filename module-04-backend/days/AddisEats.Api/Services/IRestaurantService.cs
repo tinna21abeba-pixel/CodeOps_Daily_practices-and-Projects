@@ -10,4 +10,5 @@ public interface IRestaurantService
     IEnumerable<Restaurant> Search(RestaurantQuery query);
     IEnumerable<Restaurant> Search(string? area = null, int page = 1, int limit = 10);
     Result<MenuItem> AddMenuItem(int restaurantId, CreateMenuItemRequest request);
+    (Restaurant Restaurant, MenuItem Item)? GetMenuItem(int menuItemId);
 }

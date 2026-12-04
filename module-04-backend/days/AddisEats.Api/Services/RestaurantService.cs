@@ -110,4 +110,18 @@ public class RestaurantService : IRestaurantService
 
         return Result<MenuItem>.Success(item);
     }
+
+    public (Restaurant Restaurant, MenuItem Item)? GetMenuItem(int menuItemId)
+    {
+        foreach (var restaurant in _restaurants)
+        {
+            var item = restaurant.Menu.FirstOrDefault(m => m.Id == menuItemId);
+            if (item is not null)
+            {
+                return (restaurant, item);
+            }
+        }
+
+        return null;
+    }
 }

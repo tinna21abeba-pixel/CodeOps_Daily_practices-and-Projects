@@ -12,3 +12,9 @@ public record ConcurrencyCheckResponse(
     string? TagAfterDelay);
 
 public record ProtectedHealthResponse(string? User, bool Authenticated);
+
+public record FileUploadResponse(
+    int TargetId,
+    string StoredFileName,
+    string ContentType,
+    long SizeBytes);
