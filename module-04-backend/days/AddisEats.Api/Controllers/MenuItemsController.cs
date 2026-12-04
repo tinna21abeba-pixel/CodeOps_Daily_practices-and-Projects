@@ -17,18 +17,20 @@ public class MenuItemsController : ControllerBase
 {
     private readonly IRestaurantService _restaurantService;
     private readonly IFileStorage _fileStorage;
+    private readonly IClock _clock;
 
-    public MenuItemsController(IRestaurantService restaurantService, IFileStorage fileStorage)
+    public MenuItemsController(IRestaurantService restaurantService, IFileStorage fileStorage, IClock clock)
     {
         _restaurantService = restaurantService;
         _fileStorage = fileStorage;
+        _clock = clock;
     }
 
     [HttpPost("{id:int}/photo")]
     [Authorize(Roles = UserRoles.Restaurant)]
     [RequestSizeLimit(ImageUploadValidator.MaxImageBytes)]
     [Consumes("multipart/form-data")]
-    [ProducesResponseType(typeof(FileUploadResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(FileUploadResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
@@ -70,10 +72,30 @@ public class MenuItemsController : ControllerBase
             return FailureProblem(signatureResult.Error);
         }
 
-        var storageKey = $"menu-items/{id}{validated.Extension}";
+        var storedFileName = $"{Guid.NewGuid():N}{validated.Extension}";
+        var storageKey = $"menu-items/{storedFileName}";
+        var originalFileName = Path.GetFileName(file.FileName);
+
         await _fileStorage.SaveAsync(storageKey, stream, cancellationToken);
 
-        return Ok(new FileUploadResponse(id, storageKey, validated.ContentType, file.Length));
+        match.Value.Item.Photo = new StoredFileMetadata(
+            storageKey,
+            storedFileName,
+            originalFileName,
+            validated.ContentType,
+            file.Length,
+            _clock.UtcNow);
+
+        var location = $"/api/v1/menu-items/{id}/photo";
+        var response = new FileUploadResponse(
+            id,
+            storedFileName,
+            originalFileName,
+            validated.ContentType,
+            file.Length,
+            location);
+
+        return Created(location, response);
     }
 
     private ObjectResult FailureProblem(Error error)

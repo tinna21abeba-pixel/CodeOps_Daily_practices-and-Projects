@@ -1,6 +1,7 @@
 namespace AddisEats.Api.Models;
 
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 using AddisEats.Api.Validation;
 
 public class MenuItem
@@ -9,6 +10,8 @@ public class MenuItem
     public string Name { get; set; } = string.Empty;
     public string Category { get; set; } = string.Empty;
     public decimal Price { get; set; }
+    [JsonIgnore]
+    public StoredFileMetadata? Photo { get; set; }
 }
 
 public class CreateMenuItemRequest

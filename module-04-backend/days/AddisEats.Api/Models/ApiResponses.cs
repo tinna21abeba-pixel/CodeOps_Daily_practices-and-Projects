@@ -13,8 +13,18 @@ public record ConcurrencyCheckResponse(
 
 public record ProtectedHealthResponse(string? User, bool Authenticated);
 
+public record StoredFileMetadata(
+    string StorageKey,
+    string StoredFileName,
+    string OriginalFileName,
+    string ContentType,
+    long SizeBytes,
+    DateTime UploadedAtUtc);
+
 public record FileUploadResponse(
     int TargetId,
     string StoredFileName,
+    string OriginalFileName,
     string ContentType,
-    long SizeBytes);
+    long SizeBytes,
+    string Location);
