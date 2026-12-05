@@ -1,6 +1,8 @@
 namespace AddisEats.Api.Validation;
 
 using AddisEats.Api.Common;
+using AddisEats.Api.Models;
+using AddisEats.Api.Services;
 
 public static class ImageUploadValidator
 {
@@ -60,6 +62,49 @@ public static class ImageUploadValidator
         return valid
             ? Result<bool>.Success(true)
             : Result<bool>.Failure(Error.InvalidFileSignature());
+    }
+
+    public static async Task<Result<StoredFileMetadata>> ValidateAndSaveAsync(
+        IFormFile? file,
+        string directory,
+        IFileStorage fileStorage,
+        IClock clock,
+        string? previousStorageKey = null,
+        CancellationToken cancellationToken = default)
+    {
+        var validation = ValidateMetadata(file);
+        if (validation.IsFailure)
+        {
+            return Result<StoredFileMetadata>.Failure(validation.Error);
+        }
+
+        var validated = validation.Value!;
+        await using var stream = file!.OpenReadStream();
+        var signatureResult = await ValidateSignatureAsync(stream, validated.Extension, cancellationToken);
+        if (signatureResult.IsFailure)
+        {
+            return Result<StoredFileMetadata>.Failure(signatureResult.Error);
+        }
+
+        var storedFileName = $"{Guid.NewGuid():N}{validated.Extension}";
+        var storageKey = $"{directory}/{storedFileName}";
+        var originalFileName = Path.GetFileName(file.FileName);
+
+        await fileStorage.SaveAsync(storageKey, stream, cancellationToken);
+
+        if (!string.IsNullOrWhiteSpace(previousStorageKey) &&
+            !previousStorageKey.Equals(storageKey, StringComparison.Ordinal))
+        {
+            await fileStorage.DeleteAsync(previousStorageKey, cancellationToken);
+        }
+
+        return Result<StoredFileMetadata>.Success(new StoredFileMetadata(
+            storageKey,
+            storedFileName,
+            originalFileName,
+            validated.ContentType,
+            file.Length,
+            clock.UtcNow));
     }
 
     public static async Task<bool> HasValidSignatureAsync(

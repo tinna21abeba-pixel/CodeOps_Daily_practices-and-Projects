@@ -1,7 +1,16 @@
 namespace AddisEats.Api.Common;
 
+using Microsoft.AspNetCore.Mvc;
+
 public record Error(string Code, string Message, int StatusCode = 400)
 {
+    public ProblemDetails ToProblemDetails() => new()
+    {
+        Type = $"https://addiseats.et/errors/{Code.ToLowerInvariant().Replace('_', '-')}",
+        Title = Code,
+        Status = StatusCode,
+        Detail = Message
+    };
     public static readonly Error None = new(string.Empty, string.Empty, 200);
 
     public static Error ValidationFailed(string detail) =>
@@ -75,4 +84,7 @@ public record Error(string Code, string Message, int StatusCode = 400)
 
     public static Error InvalidFileSignature() =>
         new("INVALID_FILE_SIGNATURE", "File signature bytes do not match the declared image format.", 400);
+
+    public static Error FileNotFound(string detail = "The requested file could not be found.") =>
+        new("FILE_NOT_FOUND", detail, 404);
 }

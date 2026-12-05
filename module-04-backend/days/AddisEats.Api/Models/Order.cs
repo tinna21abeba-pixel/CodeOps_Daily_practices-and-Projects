@@ -1,6 +1,7 @@
 namespace AddisEats.Api.Models;
 
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 using AddisEats.Api.Validation;
 
 public enum OrderStatus
@@ -55,6 +56,8 @@ public class Order
     public OrderStatus Status { get; set; } = OrderStatus.Pending;
     public string? SpecialInstructions { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    [JsonIgnore]
+    public StoredFileMetadata? DeliveryConfirmation { get; set; }
 }
 
 public class CreateOrderRequest : IValidatableObject

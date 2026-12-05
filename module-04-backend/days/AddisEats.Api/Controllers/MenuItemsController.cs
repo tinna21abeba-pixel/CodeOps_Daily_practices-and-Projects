@@ -44,70 +44,73 @@ public class MenuItemsController : ControllerBase
 
         if (!int.TryParse(userIdValue, out var userId))
         {
-            return FailureProblem(Error.PermissionDenied());
+            var error = Error.PermissionDenied();
+            return StatusCode(error.StatusCode, error.ToProblemDetails());
         }
 
         var match = _restaurantService.GetMenuItem(id);
         if (match is null)
         {
-            return FailureProblem(Error.MenuItemNotFound(id));
+            var error = Error.MenuItemNotFound(id);
+            return StatusCode(error.StatusCode, error.ToProblemDetails());
         }
 
         if (match.Value.Restaurant.OwnerUserId != userId)
         {
-            return FailureProblem(Error.PermissionDenied("You do not own the restaurant for this menu item."));
+            var error = Error.PermissionDenied("You do not own the restaurant for this menu item.");
+            return StatusCode(error.StatusCode, error.ToProblemDetails());
         }
 
-        var validation = ImageUploadValidator.ValidateMetadata(file);
-        if (validation.IsFailure)
+        var uploadResult = await ImageUploadValidator.ValidateAndSaveAsync(
+            file,
+            "menu-items",
+            _fileStorage,
+            _clock,
+            match.Value.Item.Photo?.StorageKey,
+            cancellationToken);
+
+        if (uploadResult.IsFailure)
         {
-            return FailureProblem(validation.Error);
+            return StatusCode(uploadResult.Error.StatusCode, uploadResult.Error.ToProblemDetails());
         }
 
-        var validated = validation.Value!;
-        await using var stream = file!.OpenReadStream();
-        var signatureResult = await ImageUploadValidator.ValidateSignatureAsync(stream, validated.Extension, cancellationToken);
-        if (signatureResult.IsFailure)
-        {
-            return FailureProblem(signatureResult.Error);
-        }
+        var metadata = uploadResult.Value!;
+        match.Value.Item.Photo = metadata;
 
-        var storedFileName = $"{Guid.NewGuid():N}{validated.Extension}";
-        var storageKey = $"menu-items/{storedFileName}";
-        var originalFileName = Path.GetFileName(file.FileName);
-
-        await _fileStorage.SaveAsync(storageKey, stream, cancellationToken);
-
-        match.Value.Item.Photo = new StoredFileMetadata(
-            storageKey,
-            storedFileName,
-            originalFileName,
-            validated.ContentType,
-            file.Length,
-            _clock.UtcNow);
-
-        var location = $"/api/v1/menu-items/{id}/photo";
+        var location = Url.Action(nameof(GetPhoto), new { id }) ?? $"/api/v1/menu-items/{id}/photo";
         var response = new FileUploadResponse(
             id,
-            storedFileName,
-            originalFileName,
-            validated.ContentType,
-            file.Length,
+            metadata.StoredFileName,
+            metadata.OriginalFileName,
+            metadata.ContentType,
+            metadata.SizeBytes,
             location);
 
-        return Created(location, response);
+        return CreatedAtAction(nameof(GetPhoto), new { id }, response);
     }
 
-    private ObjectResult FailureProblem(Error error)
+    [HttpGet("{id:int}/photo")]
+    [AllowAnonymous]
+    [ProducesResponseType(typeof(FileStreamResult), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetPhoto(int id, CancellationToken cancellationToken)
     {
-        var problemDetails = new ProblemDetails
+        var match = _restaurantService.GetMenuItem(id);
+        if (match is null || match.Value.Item.Photo is null)
         {
-            Type = $"https://addiseats.et/errors/{error.Code.ToLowerInvariant().Replace('_', '-')}",
-            Title = error.Code,
-            Status = error.StatusCode,
-            Detail = error.Message
-        };
+            var error = Error.FileNotFound($"No photo found for menu item {id}.");
+            return StatusCode(error.StatusCode, error.ToProblemDetails());
+        }
 
-        return StatusCode(error.StatusCode, problemDetails);
+        var photo = match.Value.Item.Photo;
+        var stream = await _fileStorage.OpenReadAsync(photo.StorageKey, cancellationToken);
+        if (stream is null)
+        {
+            var error = Error.FileNotFound($"No photo found for menu item {id}.");
+            return StatusCode(error.StatusCode, error.ToProblemDetails());
+        }
+
+        Response.Headers.CacheControl = "public, max-age=86400";
+        return File(stream, photo.ContentType);
     }
 }
