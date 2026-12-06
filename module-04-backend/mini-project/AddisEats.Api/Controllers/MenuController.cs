@@ -5,7 +5,9 @@ using AddisEats.Api.Authorization;
 using AddisEats.Api.Common;
 using AddisEats.Api.DTOs;
 using AddisEats.Api.Models;
+using AddisEats.Api.Services;
 using AddisEats.Api.Services.MenuService;
+using AddisEats.Api.Validation;
 using Microsoft.Extensions.Options;
 
 namespace AddisEats.Api.Controllers;
@@ -21,15 +23,18 @@ public class MenuController : ControllerBase
 {
     private readonly IMenuService _menuService;
     private readonly IAuthorizationService _authorizationService;
+    private readonly IFileStorage _fileStorage;
     private readonly MenuOptions _options;
 
     public MenuController(
         IMenuService menuService,
         IAuthorizationService authorizationService,
+        IFileStorage fileStorage,
         IOptions<MenuOptions> options)
     {
         _menuService = menuService;
         _authorizationService = authorizationService;
+        _fileStorage = fileStorage;
         _options = options.Value;
     }
 
@@ -156,12 +161,97 @@ public class MenuController : ControllerBase
             return Forbid();
         }
 
+        var photoKey = existing.Value!.Photo?.StorageKey;
         var result = _menuService.Delete(id);
         if (result.IsFailure)
         {
             return ProblemDetailsHelper.CreateProblemResult(HttpContext, result.Error);
         }
 
+        if (!string.IsNullOrWhiteSpace(photoKey))
+        {
+            await _fileStorage.DeleteAsync(photoKey, HttpContext.RequestAborted);
+        }
+
         return NoContent();
+    }
+
+    [Authorize(Policy = "VerifiedRestaurant")]
+    [HttpPost("{id:int}/photo")]
+    [RequestSizeLimit(ImageUploadValidator.MaxImageBytes + 1024 * 1024)]
+    [Consumes("multipart/form-data")]
+    [ProducesResponseType(typeof(FileUploadResponse), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status413PayloadTooLarge)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status415UnsupportedMediaType)]
+    public async Task<IActionResult> UploadPhoto(int id, IFormFile? file, CancellationToken cancellationToken)
+    {
+        var existing = _menuService.GetById(id);
+        if (existing.IsFailure)
+        {
+            return ProblemDetailsHelper.CreateProblemResult(HttpContext, existing.Error);
+        }
+
+        var authResult = await _authorizationService.AuthorizeAsync(User, existing.Value!, MenuOperations.Manage);
+        if (!authResult.Succeeded)
+        {
+            return Forbid();
+        }
+
+        var uploadResult = await ImageUploadValidator.ValidateAndSaveAsync(
+            file,
+            "menu-items",
+            _fileStorage,
+            existing.Value!.Photo?.StorageKey,
+            cancellationToken);
+
+        if (uploadResult.IsFailure)
+        {
+            return ProblemDetailsHelper.CreateProblemResult(HttpContext, uploadResult.Error);
+        }
+
+        var metadata = uploadResult.Value!;
+        existing.Value!.Photo = metadata;
+
+        var location = Url.Action(nameof(GetPhoto), new { id }) ?? $"/api/v1/menu-items/{id}/photo";
+        var response = new FileUploadResponse(
+            id,
+            metadata.StoredFileName,
+            metadata.OriginalFileName,
+            metadata.ContentType,
+            metadata.SizeBytes,
+            location);
+
+        return CreatedAtAction(nameof(GetPhoto), new { id }, response);
+    }
+
+    [AllowAnonymous]
+    [HttpGet("{id:int}/photo")]
+    [ProducesResponseType(typeof(FileStreamResult), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetPhoto(int id, CancellationToken cancellationToken)
+    {
+        var existing = _menuService.GetById(id);
+        if (existing.IsFailure || existing.Value!.Photo is null)
+        {
+            return ProblemDetailsHelper.CreateProblemResult(
+                HttpContext,
+                Error.FileNotFound($"No photo found for menu item {id}."));
+        }
+
+        var photo = existing.Value!.Photo;
+        var stream = await _fileStorage.OpenReadAsync(photo.StorageKey, cancellationToken);
+        if (stream is null)
+        {
+            return ProblemDetailsHelper.CreateProblemResult(
+                HttpContext,
+                Error.FileNotFound($"No photo found for menu item {id}."));
+        }
+
+        Response.Headers.CacheControl = "public, max-age=86400";
+        return File(stream, photo.ContentType);
     }
 }

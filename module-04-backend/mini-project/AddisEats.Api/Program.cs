@@ -12,6 +12,7 @@ using AddisEats.Api.Models;
 using AddisEats.Api.ResturantServices;
 using AddisEats.Api.Services;
 using AddisEats.Api.Services.MenuService;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
 using System.Diagnostics;
 using System.Text.Json;
@@ -46,6 +47,21 @@ builder.Services.AddControllers(options =>
     {
         options.InvalidModelStateResponseFactory = context =>
         {
+            var maxBodyBytes = context.HttpContext.Features.Get<IHttpMaxRequestBodySizeFeature>()?.MaxRequestBodySize;
+            var isTooLarge = (maxBodyBytes.HasValue && context.HttpContext.Request.ContentLength > maxBodyBytes.Value) ||
+                context.ModelState.Values.SelectMany(v => v.Errors)
+                    .Any(e => e.ErrorMessage.Contains("Request body too large", StringComparison.OrdinalIgnoreCase));
+
+            if (isTooLarge)
+            {
+                var limitDetail = maxBodyBytes.HasValue
+                    ? $"Request body is too large. The maximum allowed request body size is {Math.Max(1, maxBodyBytes.Value / (1024 * 1024))} MB."
+                    : "Request body is too large.";
+                return ProblemDetailsHelper.CreateProblemResult(
+                    context.HttpContext,
+                    new Error("PAYLOAD_TOO_LARGE", limitDetail, StatusCodes.Status413PayloadTooLarge));
+            }
+
             var traceId = Activity.Current?.Id ?? context.HttpContext.TraceIdentifier;
             var problemDetails = new ValidationProblemDetails(context.ModelState)
             {
@@ -79,6 +95,7 @@ builder.Services.AddScoped<IMenuItemService, MenuService>();
 builder.Services.AddScoped<IResturantService, ResturantService>();
 builder.Services.AddScoped<IRestuarantService, ResturantService>();
 builder.Services.AddScoped<IPaymentService, PaymentService>();
+builder.Services.AddScoped<IFileStorage, LocalFileStorage>();
 
 
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()

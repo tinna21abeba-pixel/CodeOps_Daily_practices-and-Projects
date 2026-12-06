@@ -16,6 +16,10 @@ Route parameters enforce type matching directly during route evaluation.
 - `PATCH /api/v1/orders/{id:int}/status`
 - `GET /api/v1/menu-items/{id:int}`
 - `DELETE /api/v1/menu-items/{id:int}`
+- `POST /api/v1/menu-items/{id:int}/photo`
+- `GET /api/v1/menu-items/{id:int}/photo`
+- `POST /api/v1/orders/{id:int}/confirmation`
+- `GET /api/v1/orders/{id:int}/confirmation`
 
 When a non-integer segment such as `/api/v1/restaurants/abc` is received, routing rejects candidate endpoints at the route selection phase, returning `404 Not Found`.
 
@@ -106,6 +110,14 @@ Any client attempt to inject `"totalAmount": 1.00` or `"totalEtb": 1.00` into th
 | `ORDER_ALREADY_DELIVERED` | 409 | Attempting to cancel or alter an order already delivered | Order {id} has already been delivered and can no longer be modified or cancelled. |
 | `RESTAURANT_CLOSED` | 409 | Attempting to order from an inactive restaurant or one with an empty menu | Restaurant '{name}' is currently closed. Please place your order during operating hours. |
 | `AMOUNT_INVALID` | 422 | Ordered item does not belong to the restaurant or produces non-positive total | Menu item with ID {id} does not belong to restaurant '{name}'. |
+| `FILE_REQUIRED` | 400 | Upload request contains no file part | An upload file is required. |
+| `FILE_EMPTY` | 400 | Uploaded file has zero bytes | Uploaded file must not be empty. |
+| `INVALID_FILE_EXTENSION` | 400 | File extension is missing or not in `.jpg`, `.jpeg`, `.png`, `.webp` | File extension '{extension}' is not allowed. Allowed extensions: .jpg, .jpeg, .png, .webp. |
+| `INVALID_FILE_SIGNATURE` | 400 | File magic bytes do not match the declared image format | File signature bytes do not match the declared image format. |
+| `FILE_NOT_FOUND` | 404 | No uploaded file exists for the requested resource | The requested file could not be found. |
+| `FILE_TOO_LARGE` | 413 | Uploaded file exceeds the 5 MB upload limit | Uploaded file exceeds the maximum allowed size of 5 MB. |
+| `PAYLOAD_TOO_LARGE` | 413 | Request body exceeds Kestrel request body limit | Request body is too large. The maximum allowed request body size is {n} MB. |
+| `INVALID_CONTENT_TYPE` | 415 | Declared content type is disallowed or mismatches file extension | Declared content type '{contentType}' is not allowed or does not match the file extension. |
 | `INTERNAL_SERVER_ERROR` | 500 | Unhandled server exception caught by ExceptionMiddleware | An unexpected error occurred on the server. Please contact support with the trace identifier. |
 
 ---
@@ -709,11 +721,15 @@ info: AddisEats.Api.Middleware.ApiKeyMiddleware[0]
 | `GET /api/v1/menu-items/{id}` | Yes | Yes | Yes | Yes | Yes | `[AllowAnonymous]` |
 | `POST /api/v1/menu-items` | No (401) | No (403) | Own restaurant (verified only; 403 otherwise) | No (403) | No (403) | `VerifiedRestaurant` policy + `MenuOwnerHandler` |
 | `DELETE /api/v1/menu-items/{id}` | No (401) | No (403) | Own restaurant (verified only; 403 otherwise) | No (403) | No (403) | `VerifiedRestaurant` policy + `MenuOwnerHandler` |
+| `POST /api/v1/menu-items/{id}/photo` | No (401) | No (403) | Own restaurant (verified only; 403 otherwise) | No (403) | No (403) | `VerifiedRestaurant` policy + `MenuOwnerHandler` |
+| `GET /api/v1/menu-items/{id}/photo` | Yes | Yes | Yes | Yes | Yes | `[AllowAnonymous]` (`Cache-Control: public, max-age=86400`) |
 | `GET /api/v1/orders` | No (401) | No (403) | No (403) | No (403) | Yes | `[Authorize(Roles = "Admin")]` |
 | `GET /api/v1/orders/admin` | No (401) | No (403) | No (403) | No (403) | Yes | `[Authorize(Roles = "Admin")]` |
 | `GET /api/v1/orders/{id}` | No (401) | Own only | Own restaurant | Assigned only | Yes | `OrderOperations.Read` (`OrderOwnerHandler`, `RestaurantOrderHandler`, `CourierOrderHandler`, `AdminOrderHandler`) |
 | `POST /api/v1/orders` | No (401) | Own only | No (403) | No (403) | No (403) | `[Authorize(Roles = "Customer")]` + `OrderOperations.Create` (`OrderOwnerHandler`) |
 | `PATCH /api/v1/orders/{id}/status` | No (401) | Own only (Cancel only; 403 otherwise) | Own restaurant | Assigned only (`Delivering` / `Delivered` only; 403 otherwise) | Yes | `OrderOperations.Cancel` / `OrderOperations.UpdateStatus` (`OrderOwnerHandler`, `RestaurantOrderHandler`, `CourierOrderHandler`, `AdminOrderHandler`) |
+| `POST /api/v1/orders/{id}/confirmation` | No (401) | No (403) | No (403) | Assigned only | No (403) | `[Authorize(Roles = "Courier")]` + `OrderOperations.ConfirmDelivery` (`CourierOrderHandler`) |
+| `GET /api/v1/orders/{id}/confirmation` | No (401) | Own only | Own restaurant | Assigned only | Yes | `OrderOperations.Read` (`OrderOwnerHandler`, `RestaurantOrderHandler`, `CourierOrderHandler`, `AdminOrderHandler`; `Cache-Control: private, no-store`) |
 | `POST /api/v1/payment` | No (401) | Yes | No (403) | No (403) | No (403) | `[Authorize(Roles = "Customer")]` |
 | `POST /api/v1/orders/{orderId}/payments` | No (401) | Own only | No (403) | No (403) | No (403) | `[Authorize(Roles = "Customer")]` + `OrderOperations.Pay` (`OrderOwnerHandler`) |
 | `GET /api/v1/payment` | No (401) | Yes | No (403) | No (403) | No (403) | `[Authorize(Roles = "Customer")]` |

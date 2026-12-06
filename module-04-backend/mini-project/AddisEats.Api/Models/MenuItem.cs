@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace AddisEats.Api.Models;
 
 /// <summary>
@@ -40,4 +42,7 @@ public class MenuItem
     /// </summary>
     /// <example>517.50</example>
     public decimal PriceWithVat { get; set; }
+
+    [JsonIgnore]
+    public StoredFileMetadata? Photo { get; set; }
 }

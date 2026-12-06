@@ -1,6 +1,7 @@
 namespace AddisEats.Api.Models;
 
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 using AddisEats.Api.Validation;
 
 /// <summary>
@@ -158,6 +159,9 @@ public class Order
     /// </summary>
     /// <example>2026-11-27T09:30:00Z</example>
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+    [JsonIgnore]
+    public StoredFileMetadata? DeliveryConfirmation { get; set; }
 }
 
 /// <summary>

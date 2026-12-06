@@ -832,3 +832,173 @@ Accept: application/json
 GET {{host}}/api/v1/orders/1
 Authorization: Bearer {{customer1Token}}
 Accept: application/json
+
+### =========================================================================
+### 9. File Uploads — Menu Photographs (Public) & Delivery Confirmations (Private)
+### =========================================================================
+
+# Valid menu photo upload (Verified Restaurant 1 -> 201 Created, GUID filename, Location header)
+POST {{host}}/api/v1/menu-items/1/photo
+Authorization: Bearer {{restaurant1Token}}
+Content-Type: multipart/form-data; boundary=----AddisEatsBoundary
+
+------AddisEatsBoundary
+Content-Disposition: form-data; name="file"; filename="doro-wat.webp"
+Content-Type: image/webp
+
+RIFF1234WEBP
+------AddisEatsBoundary--
+
+###
+
+# Public read of uploaded menu photograph -> 200 OK (Cache-Control: public, max-age=86400)
+GET {{host}}/api/v1/menu-items/1/photo
+
+###
+
+# Replacement upload for menu item 1 -> 201 Created (previous file deleted from disk)
+POST {{host}}/api/v1/menu-items/1/photo
+Authorization: Bearer {{restaurant1Token}}
+Content-Type: multipart/form-data; boundary=----AddisEatsBoundary
+
+------AddisEatsBoundary
+Content-Disposition: form-data; name="file"; filename="doro-wat-v2.webp"
+Content-Type: image/webp
+
+RIFF5678WEBP
+------AddisEatsBoundary--
+
+###
+
+# CROSS-ACCOUNT: Restaurant 2 attempts to upload photo for Restaurant 1's menu item -> 403 Forbidden
+POST {{host}}/api/v1/menu-items/1/photo
+Authorization: Bearer {{restaurant2Token}}
+Content-Type: multipart/form-data; boundary=----AddisEatsBoundary
+
+------AddisEatsBoundary
+Content-Disposition: form-data; name="file"; filename="hack.webp"
+Content-Type: image/webp
+
+RIFF1234WEBP
+------AddisEatsBoundary--
+
+###
+
+# Oversized upload (>5 MB; run: truncate -s 6M oversized.jpg) -> 413 Payload Too Large (FILE_TOO_LARGE)
+POST {{host}}/api/v1/menu-items/1/photo
+Authorization: Bearer {{restaurant1Token}}
+Content-Type: multipart/form-data; boundary=----AddisEatsBoundary
+
+------AddisEatsBoundary
+Content-Disposition: form-data; name="file"; filename="oversized.jpg"
+Content-Type: image/jpeg
+
+< ./oversized.jpg
+------AddisEatsBoundary--
+
+###
+
+# Disallowed file extension (.exe) -> 400 Bad Request (INVALID_FILE_EXTENSION)
+POST {{host}}/api/v1/menu-items/1/photo
+Authorization: Bearer {{restaurant1Token}}
+Content-Type: multipart/form-data; boundary=----AddisEatsBoundary
+
+------AddisEatsBoundary
+Content-Disposition: form-data; name="file"; filename="payload.exe"
+Content-Type: application/octet-stream
+
+MZ
+------AddisEatsBoundary--
+
+###
+
+# Renamed executable (.exe disguised as .jpg) -> 400 Bad Request (INVALID_FILE_SIGNATURE)
+POST {{host}}/api/v1/menu-items/1/photo
+Authorization: Bearer {{restaurant1Token}}
+Content-Type: multipart/form-data; boundary=----AddisEatsBoundary
+
+------AddisEatsBoundary
+Content-Disposition: form-data; name="file"; filename="malware.jpg"
+Content-Type: image/jpeg
+
+MZP
+------AddisEatsBoundary--
+
+###
+
+# Renamed text file disguised as .png -> 400 Bad Request (INVALID_FILE_SIGNATURE)
+POST {{host}}/api/v1/menu-items/1/photo
+Authorization: Bearer {{restaurant1Token}}
+Content-Type: multipart/form-data; boundary=----AddisEatsBoundary
+
+------AddisEatsBoundary
+Content-Disposition: form-data; name="file"; filename="notes.png"
+Content-Type: image/png
+
+This is a plain text file renamed to .png
+------AddisEatsBoundary--
+
+###
+
+# Mismatched Content-Type -> 415 Unsupported Media Type (INVALID_CONTENT_TYPE)
+POST {{host}}/api/v1/menu-items/1/photo
+Authorization: Bearer {{restaurant1Token}}
+Content-Type: multipart/form-data; boundary=----AddisEatsBoundary
+
+------AddisEatsBoundary
+Content-Disposition: form-data; name="file"; filename="dish.webp"
+Content-Type: text/plain
+
+RIFF1234WEBP
+------AddisEatsBoundary--
+
+###
+
+# Valid private delivery confirmation upload (Assigned Courier 1 on Order 1 -> 201 Created, Cache-Control: private, no-store)
+POST {{host}}/api/v1/orders/1/confirmation
+Authorization: Bearer {{courier1Token}}
+Content-Type: multipart/form-data; boundary=----AddisEatsBoundary
+
+------AddisEatsBoundary
+Content-Disposition: form-data; name="file"; filename="delivered-proof.webp"
+Content-Type: image/webp
+
+RIFF1234WEBP
+------AddisEatsBoundary--
+
+###
+
+# CROSS-ACCOUNT: Unassigned Courier 2 attempts to upload confirmation for Order 1 -> 403 Forbidden
+POST {{host}}/api/v1/orders/1/confirmation
+Authorization: Bearer {{courier2Token}}
+Content-Type: multipart/form-data; boundary=----AddisEatsBoundary
+
+------AddisEatsBoundary
+Content-Disposition: form-data; name="file"; filename="spoof.webp"
+Content-Type: image/webp
+
+RIFF1234WEBP
+------AddisEatsBoundary--
+
+###
+
+# Customer 1 reads own Order 1 private delivery confirmation -> 200 OK (Cache-Control: private, no-store)
+GET {{host}}/api/v1/orders/1/confirmation
+Authorization: Bearer {{customer1Token}}
+
+###
+
+# CROSS-ACCOUNT: Customer 2 attempts to read Order 1 private delivery confirmation -> 403 Forbidden
+GET {{host}}/api/v1/orders/1/confirmation
+Authorization: Bearer {{customer2Token}}
+
+###
+
+# CROSS-ACCOUNT: Unassigned Courier 2 attempts to read Order 1 private delivery confirmation -> 403 Forbidden
+GET {{host}}/api/v1/orders/1/confirmation
+Authorization: Bearer {{courier2Token}}
+
+###
+
+# Unauthenticated read of private delivery confirmation -> 401 Unauthorized
+GET {{host}}/api/v1/orders/1/confirmation

@@ -6,8 +6,10 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.RateLimiting;
 using AddisEats.Api.Common;
 using AddisEats.Api.Authorization;
+using AddisEats.Api.DTOs;
 using AddisEats.Api.Models;
 using AddisEats.Api.Services;
+using AddisEats.Api.Validation;
 
 /// <summary>
 /// Places, queries, and transitions customer food orders.
@@ -21,11 +23,16 @@ public class OrdersController : ControllerBase
 {
     private readonly IOrderService _orderService;
     private readonly IAuthorizationService _authorizationService;
+    private readonly IFileStorage _fileStorage;
 
-    public OrdersController(IOrderService orderService, IAuthorizationService authorizationService)
+    public OrdersController(
+        IOrderService orderService,
+        IAuthorizationService authorizationService,
+        IFileStorage fileStorage)
     {
         _orderService = orderService;
         _authorizationService = authorizationService;
+        _fileStorage = fileStorage;
     }
 
     /// <summary>
@@ -190,5 +197,99 @@ public class OrdersController : ControllerBase
     public IActionResult GetAdminOrders()
     {
         return Ok(_orderService.GetAll());
+    }
+
+    [Authorize(Roles = UserRoles.Courier)]
+    [HttpPost("{id:int}/confirmation")]
+    [RequestSizeLimit(ImageUploadValidator.MaxImageBytes + 1024 * 1024)]
+    [Consumes("multipart/form-data")]
+    [ProducesResponseType(typeof(FileUploadResponse), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status413PayloadTooLarge)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status415UnsupportedMediaType)]
+    public async Task<IActionResult> UploadConfirmation(int id, IFormFile? file, CancellationToken cancellationToken)
+    {
+        Response.Headers.CacheControl = "private, no-store";
+
+        var existing = _orderService.GetById(id);
+        if (existing.IsFailure)
+        {
+            return ProblemDetailsHelper.CreateProblemResult(HttpContext, existing.Error);
+        }
+
+        var authResult = await _authorizationService.AuthorizeAsync(User, existing.Value!, OrderOperations.ConfirmDelivery);
+        if (!authResult.Succeeded)
+        {
+            return Forbid();
+        }
+
+        var uploadResult = await ImageUploadValidator.ValidateAndSaveAsync(
+            file,
+            "courier-confirmations",
+            _fileStorage,
+            existing.Value!.DeliveryConfirmation?.StorageKey,
+            cancellationToken);
+
+        if (uploadResult.IsFailure)
+        {
+            return ProblemDetailsHelper.CreateProblemResult(HttpContext, uploadResult.Error);
+        }
+
+        var metadata = uploadResult.Value!;
+        existing.Value!.DeliveryConfirmation = metadata;
+
+        var location = Url.Action(nameof(GetConfirmation), new { id }) ?? $"/api/v1/orders/{id}/confirmation";
+        var response = new FileUploadResponse(
+            id,
+            metadata.StoredFileName,
+            metadata.OriginalFileName,
+            metadata.ContentType,
+            metadata.SizeBytes,
+            location);
+
+        return CreatedAtAction(nameof(GetConfirmation), new { id }, response);
+    }
+
+    [HttpGet("{id:int}/confirmation")]
+    [ProducesResponseType(typeof(FileStreamResult), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetConfirmation(int id, CancellationToken cancellationToken)
+    {
+        Response.Headers.CacheControl = "private, no-store";
+
+        var existing = _orderService.GetById(id);
+        if (existing.IsFailure)
+        {
+            return ProblemDetailsHelper.CreateProblemResult(HttpContext, existing.Error);
+        }
+
+        var authResult = await _authorizationService.AuthorizeAsync(User, existing.Value!, OrderOperations.Read);
+        if (!authResult.Succeeded)
+        {
+            return Forbid();
+        }
+
+        if (existing.Value!.DeliveryConfirmation is null)
+        {
+            return ProblemDetailsHelper.CreateProblemResult(
+                HttpContext,
+                Error.FileNotFound($"No delivery confirmation found for order {id}."));
+        }
+
+        var confirmation = existing.Value!.DeliveryConfirmation;
+        var stream = await _fileStorage.OpenReadAsync(confirmation.StorageKey, cancellationToken);
+        if (stream is null)
+        {
+            return ProblemDetailsHelper.CreateProblemResult(
+                HttpContext,
+                Error.FileNotFound($"No delivery confirmation found for order {id}."));
+        }
+
+        return File(stream, confirmation.ContentType);
     }
 }

@@ -31,7 +31,8 @@ public class CourierOrderHandler :
             return Task.CompletedTask;
         }
 
-        if (requirement.Name == OrderOperations.Read.Name)
+        if (requirement.Name == OrderOperations.Read.Name ||
+            requirement.Name == OrderOperations.ConfirmDelivery.Name)
         {
             context.Succeed(requirement);
             return Task.CompletedTask;

@@ -1,5 +1,6 @@
 namespace AddisEats.Api.Middleware;
 
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
 using System.Diagnostics;
 using System.Net;
@@ -25,6 +26,10 @@ public class ExceptionMiddleware
         catch (BadHttpRequestException ex) when (ex.StatusCode == StatusCodes.Status413PayloadTooLarge)
         {
             var traceId = Activity.Current?.Id ?? context.TraceIdentifier;
+            var maxBodyBytes = context.Features.Get<IHttpMaxRequestBodySizeFeature>()?.MaxRequestBodySize;
+            var limitDetail = maxBodyBytes.HasValue
+                ? $"Request body is too large. The maximum allowed request body size is {Math.Max(1, maxBodyBytes.Value / (1024 * 1024))} MB."
+                : "Request body is too large.";
             _logger.LogWarning(ex, "Request payload exceeded size limit. TraceId: {TraceId}", traceId);
             await WriteProblemAsync(
                 context,
@@ -32,7 +37,7 @@ public class ExceptionMiddleware
                 StatusCodes.Status413PayloadTooLarge,
                 "https://addiseats.et/errors/payload-too-large",
                 "PAYLOAD_TOO_LARGE",
-                "Request body is too large. The maximum allowed request body size is 2 MB.");
+                limitDetail);
         }
         catch (Exception ex)
         {

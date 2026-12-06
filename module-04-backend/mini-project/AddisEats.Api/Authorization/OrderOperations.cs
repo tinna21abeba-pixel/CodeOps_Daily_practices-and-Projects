@@ -20,6 +20,9 @@ public static class OrderOperations
     public static readonly OperationAuthorizationRequirement Pay =
         new() { Name = nameof(Pay) };
 
+    public static readonly OperationAuthorizationRequirement ConfirmDelivery =
+        new() { Name = nameof(ConfirmDelivery) };
+
     public static OperationAuthorizationRequirement UpdateStatus(OrderStatus targetStatus) =>
         new OrderStatusAuthorizationRequirement(targetStatus);
 }
