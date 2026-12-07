@@ -1215,3 +1215,27 @@ Added `[ProducesResponseType(..., StatusCodes.Status401Unauthorized)]` and `[Pro
 - `GET /api/v1/health/error`: `401`, `500`
 - `GET /api/v1/health/concurrency`: `200`, `400`, `401`
 - `GET /api/v1/health/protected`: `200`, `401`, `403`
+
+---
+
+# Addis Eats API - Notifications & Resilient Messaging Exercises
+
+## Exercise 1 - Notification Matrix
+
+| Event | Trigger Endpoint / Service | Recipient | Channel | Template / Payload | Timing / Mode | Idempotency Key |
+|---|---|---|---|---|---|---|
+| `UserRegistered` | `POST /api/v1/auth/register` (`AuthService.Register`) | Customer | SMS / Email | Welcome account confirmation | Async after registration | `user-registered:{userId}` |
+| `UserLoggedIn` | `POST /api/v1/auth/login` (`AuthService.Login`) | Platform Audit | Internal Audit Log | Login metadata (user ID, role, correlation ID) | Synchronous log write | `user-login:{userId}:{jti}` |
+| `TokenRefreshed` | `POST /api/v1/auth/refresh` (`AuthService.Refresh`) | Platform Audit | Internal Audit Log | Token rotation record (old/new token IDs) | Synchronous log write | `token-refresh:{newTokenId}` |
+| `RefreshTokenReuseDetected` | `POST /api/v1/auth/refresh` (`AuthService.Refresh`) | Customer & Security Ops | SMS / Security Alert | Session revocation security warning | Immediate alert | `token-reuse:{userId}:{tokenId}` |
+| `UserLoggedOut` | `POST /api/v1/auth/logout` (`AuthService.Logout`) | Platform Audit | Internal Audit Log | Refresh token revocation confirmation | Synchronous log write | `user-logout:{tokenId}` |
+| `MenuItemAdded` | `POST /api/v1/restaurants/{id}/menu` (`RestaurantService.AddMenuItem`) | Restaurant Owner | In-App / Audit Log | Menu item creation notice (restaurant ID, item ID) | Synchronous log write | `menu-item-added:{restaurantId}:{menuItemId}` |
+| `MenuItemPhotoUploaded` | `POST /api/v1/menu-items/{id}/photo` (`MenuItemsController.UploadPhoto`) | Restaurant Owner | In-App / Audit Log | Photo upload confirmation (stored filename, content type) | Synchronous log write | `menu-photo-uploaded:{menuItemId}:{storedFileName}` |
+| `OrderPlaced` | `POST /api/v1/orders` (`OrderService.Place`) | Customer & Restaurant | Email + SMS (Customer), In-App/Email (Restaurant) | `order-confirmed` (HTML + plain text email, SMS summary) | Async with retry & exponential backoff | `order-confirmed:{orderId}` |
+| `OrderStatusUpdated` (`Preparing`) | `PATCH /api/v1/orders/{id}/status` (`OrderService.UpdateStatus`) | Customer | SMS / In-App | Restaurant started preparing order | Immediate async | `order-status:{orderId}:Preparing` |
+| `OrderStatusUpdated` (`Delivering`) | `PATCH /api/v1/orders/{id}/status` (`OrderService.UpdateStatus`) | Customer | SMS / Push | Courier picked up order for delivery | Immediate async | `order-status:{orderId}:Delivering` |
+| `OrderStatusUpdated` (`Delivered`) | `PATCH /api/v1/orders/{id}/status` (`OrderService.UpdateStatus`) | Customer & Restaurant | Email + SMS | Order delivered receipt and completion summary | Async with retry | `order-status:{orderId}:Delivered` |
+| `OrderStatusUpdated` (`Cancelled`) | `PATCH /api/v1/orders/{id}/status` (`OrderService.UpdateStatus`) | Customer & Restaurant | Email + SMS | Order cancellation notice | Immediate async | `order-status:{orderId}:Cancelled` |
+| `DeliveryConfirmationUploaded` | `POST /api/v1/orders/{id}/confirmation` (`OrdersController.UploadConfirmation`) | Customer & Admin | Email / Audit Log | Delivery proof photo attached to order | Async after upload | `delivery-confirmation:{orderId}:{storedFileName}` |
+| `PaymentProcessed` | `GET /api/v1/payment` (`PaymentController.ProcessPayment`) | Customer | SMS / Receipt | Payment provider confirmation code and ETB amount | Immediate async | `payment-processed:{provider}:{confirmationCode}` |
+| `PaymentDeclined` | `GET /api/v1/payment` (`PaymentController.ProcessPayment`) | Customer | API Error (`402`) + Audit Log | Declined payment guidance (no outbound email/SMS) | Synchronous response | `payment-declined:{correlationId}` |
