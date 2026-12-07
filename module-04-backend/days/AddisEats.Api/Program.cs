@@ -1,6 +1,7 @@
 using AddisEats.Api.Auth;
 using AddisEats.Api.Events;
 using AddisEats.Api.Filters;
+using AddisEats.Api.Hubs;
 using AddisEats.Api.Middleware;
 using AddisEats.Api.Models;
 using AddisEats.Api.Services;
@@ -72,6 +73,13 @@ builder.Services.AddScoped<ISmsSender, FileSmsSender>();
 builder.Services.AddScoped<IDomainEventDispatcher, DomainEventDispatcher>();
 builder.Services.AddScoped<IDomainEventHandler<OrderPlacedEvent>, OrderPlacedEmailHandler>();
 builder.Services.AddScoped<IDomainEventHandler<OrderPlacedEvent>, OrderPlacedSmsHandler>();
+builder.Services.AddScoped<IDomainEventHandler<OrderStatusChangedEvent>, OrderStatusChangedHubHandler>();
+builder.Services.AddSignalR()
+    .AddJsonProtocol(options =>
+    {
+        options.PayloadSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
+        options.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter());
+    });
 
 var jwtKey = builder.Configuration["Jwt:Key"]
     ?? throw new InvalidOperationException("JWT signing key (Jwt:Key) is missing.");
@@ -97,6 +105,19 @@ builder.Services
             ClockSkew = TimeSpan.FromSeconds(30),
             NameClaimType = "name",
             RoleClaimType = "role"
+        };
+        options.Events = new JwtBearerEvents
+        {
+            OnMessageReceived = context =>
+            {
+                var accessToken = context.Request.Query["access_token"];
+                var path = context.HttpContext.Request.Path;
+                if (!string.IsNullOrEmpty(accessToken) && path.StartsWithSegments("/hubs"))
+                {
+                    context.Token = accessToken;
+                }
+                return Task.CompletedTask;
+            }
         };
     });
 builder.Services.AddAuthorization(options =>
@@ -126,7 +147,8 @@ builder.Services.AddCors(options =>
         {
             policy.WithOrigins(allowedOrigins)
                 .AllowAnyHeader()
-                .AllowAnyMethod();
+                .AllowAnyMethod()
+                .AllowCredentials();
         }
     });
 });
@@ -256,5 +278,6 @@ app.Map("/admin", adminApp =>
 });
 
 app.MapControllers();
+app.MapHub<OrderHub>("/hubs/orders");
 
 app.Run();

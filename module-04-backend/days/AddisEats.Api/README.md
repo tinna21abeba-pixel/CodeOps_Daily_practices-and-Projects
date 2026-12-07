@@ -1291,3 +1291,64 @@ Added `[ProducesResponseType(..., StatusCodes.Status401Unauthorized)]` and `[Pro
 - Rendered SMS body (`105` characters):
   `Addis Eats: Order #3 at Bole Doro & Kitfo confirmed. Total ETB 530.00 (2026-12-07 21:08 EAT (UTC+03:00)).`
 - In Amharic, Ethiopic script forces SMS encoding from GSM-7 (`160` characters per segment) to UCS-2 (`70` characters for a single segment, `67` per concatenated part), so this `105`-character count splits into 2 billed SMS segments.
+
+---
+
+# Addis Eats API - SignalR Real-Time Order Tracking Exercises
+
+## Exercise 1 - `OrderHub` with `[Authorize]` at `/hubs/orders`
+
+- Registered SignalR in `Program.cs` (`builder.Services.AddSignalR()`) with camelCase JSON and `JsonStringEnumConverter`, enabled `.AllowCredentials()` on CORS for configured origins, and mapped `app.MapHub<OrderHub>("/hubs/orders")`.
+- Created `Hubs/OrderHub.cs` decorated with `[Authorize]`.
+- Verified `POST /hubs/orders/negotiate?negotiateVersion=1` without a bearer token returns `401 Unauthorized` (unauthenticated connection refused).
+
+---
+
+## Exercise 2 - Query-String Token Extraction Scoped to `/hubs`
+
+- Configured `JwtBearerEvents.OnMessageReceived` in `Program.cs` to read `access_token` from `context.Request.Query["access_token"]` only when `context.HttpContext.Request.Path.StartsWithSegments("/hubs")`.
+- Verified `GET /api/v1/orders/1?access_token=...` still returns `401 Unauthorized` while `POST /hubs/orders/negotiate?negotiateVersion=1&access_token=...` returns `200 OK`.
+- **One-line explanation:** Scoping query-string token extraction to `/hubs` allows browser WebSocket and Server-Sent Events handshakes (which cannot attach custom `Authorization` headers) to authenticate without exposing regular REST endpoints to tokens in URLs where they leak into access logs, browser history, and `Referer` headers.
+
+---
+
+## Exercise 3 - `Watch(int orderId)` Group and `OrderStatusChanged` Push
+
+- Added `OrderHub.Watch(int orderId)` joining group `order:{orderId}` via `Groups.AddToGroupAsync`.
+- Added `Events/OrderStatusChangedEvent.cs`, `Models/OrderStatusUpdateDto.cs`, and `Events/OrderStatusChangedHubHandler.cs` (`IHubContext<OrderHub>`), and updated `OrderService.UpdateStatusAsync` to raise `OrderStatusChangedEvent` so status changes push `OrderStatusChanged` to `Clients.Group($"order:{orderId}")`.
+
+---
+
+## Exercise 4 - Module 3 Frontend SignalR Connection
+
+- Installed `@microsoft/signalr` in `module-03-react-nextjs/mini-projects/Next/addis-eats` and added `app/api/auth/backend-token/route.js`, `app/lib/orderHubClient.js`, and SignalR integration in `app/orders/[id]/OrderStatus.jsx` and `app/orders/[id]/page.js`.
+- Connected with `HubConnectionBuilder().withUrl(..., { accessTokenFactory }).withAutomaticReconnect()`, invoked `Watch(orderId)`, and updated UI status on `OrderStatusChanged` pushes without polling requests.
+
+---
+
+## Exercise 5 - Cross-Customer `Watch` Authorization Check
+
+- **Before adding the authorization check:** Signed in as Customer 2 (`Tadesse Belay`, `+251944444444`, `CustomerId = 4`) and invoked `Watch(1)` on Customer 1's order (`Abebe Kebede`, `CustomerId = 1`). `Watch(1)` succeeded, joined group `order:1`, and Customer 2 received the pushed `OrderStatusChanged` payload when order 1 changed status.
+- **After adding the authorization check:** Updated `OrderHub.Watch(int orderId)` to fetch the order via `IOrderService.GetById(orderId)`, return `HubException` if missing, and enforce `IAuthorizationService.AuthorizeAsync(Context.User!, order, "OrderRead")` (allowing `Admin` role as well). Repeating the same call as Customer 2 threw `HubException: Forbidden: you are not authorized to watch this order.` and Customer 2 received `[]` (no pushes) when order 1 changed status.
+
+---
+
+## Exercise 6 - Network Disconnect and `onreconnected` Re-Join
+
+- **Without `onreconnected` re-join:** Dropped the active WebSocket connection through a local TCP proxy; `withAutomaticReconnect()` reconnected with a new `ConnectionId`, and a subsequent `PATCH /api/v1/orders/1/status` push was missed (`[]` received) because SignalR groups are bound to individual connection IDs, not across reconnects.
+- **With `onreconnected` re-join:** Added `connection.onreconnected` in `orderHubClient.js` to re-invoke `Watch(orderId)` after transport recovery; after dropping and reconnecting, the client received the live `OrderStatusChanged` push (`"Delivering"`).
+
+---
+
+## Exercise 7 - HTTP Refetch After Reconnecting
+
+- Added an HTTP refetch (`GET /api/v1/orders/{id}`) inside `onreconnected` immediately after re-invoking `Watch(orderId)` so `OrderStatus.jsx` synchronizes the current order snapshot (`Preparing` recovered in verification when updated while offline).
+- **One-line explanation:** Without refetching the order over HTTP after reconnecting, any status changes that happened while the client was disconnected (before the new connection re-joined the SignalR group) would be permanently missed because SignalR groups do not replay past messages.
+
+---
+
+## Exercise 8 - Scaling to Two API Instances
+
+Running two instances of this API behind a load balancer breaks real-time order updates and SignalR connections in two ways. First, SignalR's default connection and group registry lives in each process's memory, so if a customer's WebSocket connects to Instance A and joins `order:3`, and a restaurant's `PATCH /api/v1/orders/3/status` request is routed to Instance B, Instance B only broadcasts to connections in Instance B's memory and the customer on Instance A never receives the status push. Second, if the load balancer routes the HTTP `/hubs/orders/negotiate` request to Instance A and the follow-up WebSocket or long-polling request to Instance B without sticky sessions, the handshake fails with `404` because Instance B has no record of the negotiated connection token (in addition to our in-memory `OrderService`, `InMemoryUserStore`, and `InMemoryEmailIdempotencyStore` states being isolated per instance).
+
+The fix for sharing SignalR groups and broadcasts across multiple API instances is called a **SignalR backplane** (typically a **Redis backplane** configured with `AddStackExchangeRedis(...)` or a managed **Azure SignalR Service**), paired with load-balancer sticky sessions (or WebSockets-only with `skipNegotiation: true`) and a shared external database/cache so every instance reads and writes the same order and idempotency state.

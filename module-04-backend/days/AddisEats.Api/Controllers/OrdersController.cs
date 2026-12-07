@@ -147,9 +147,9 @@ public class OrdersController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
-    public IActionResult UpdateStatus(int id, [FromBody] UpdateOrderStatusRequest request)
+    public async Task<IActionResult> UpdateStatus(int id, [FromBody] UpdateOrderStatusRequest request)
     {
-        var result = _orderService.UpdateStatus(id, request.Status);
+        var result = await _orderService.UpdateStatusAsync(id, request.Status, HttpContext.RequestAborted);
         if (result.IsFailure)
         {
             var problemDetails = new ProblemDetails

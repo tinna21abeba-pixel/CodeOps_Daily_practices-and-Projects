@@ -186,7 +186,7 @@ public class OrderService : IOrderService
         return Result<Order>.Success(order);
     }
 
-    public Result<Order> UpdateStatus(int id, OrderStatus status)
+    public async Task<Result<Order>> UpdateStatusAsync(int id, OrderStatus status, CancellationToken cancellationToken = default)
     {
         var order = _orders.FirstOrDefault(o => o.Id == id);
         if (order == null)
@@ -208,6 +208,11 @@ public class OrderService : IOrderService
             order.Id,
             previousStatus,
             order.Status);
+
+        await _eventDispatcher.PublishAsync(
+            new OrderStatusChangedEvent(order, previousStatus, order.Status),
+            cancellationToken);
+
         return Result<Order>.Success(order);
     }
 }
