@@ -2,6 +2,7 @@ namespace AddisEats.Api.Services;
 
 using AddisEats.Api.Common;
 using AddisEats.Api.Data;
+using AddisEats.Api.Events;
 using AddisEats.Api.Models;
 using Microsoft.Extensions.Logging;
 
@@ -50,11 +51,19 @@ public class OrderService : IOrderService
     };
 
     private readonly IRestaurantService _restaurantService;
+    private readonly IUserStore _userStore;
+    private readonly IDomainEventDispatcher _eventDispatcher;
     private readonly ILogger<OrderService> _logger;
 
-    public OrderService(IRestaurantService restaurantService, ILogger<OrderService> logger)
+    public OrderService(
+        IRestaurantService restaurantService,
+        IUserStore userStore,
+        IDomainEventDispatcher eventDispatcher,
+        ILogger<OrderService> logger)
     {
         _restaurantService = restaurantService;
+        _userStore = userStore;
+        _eventDispatcher = eventDispatcher;
         _logger = logger;
     }
 
@@ -76,7 +85,7 @@ public class OrderService : IOrderService
         return _orders;
     }
 
-    public Result<Order> Place(CreateOrderRequest request, int customerId = 0)
+    public async Task<Result<Order>> PlaceAsync(CreateOrderRequest request, int customerId = 0, CancellationToken cancellationToken = default)
     {
         _logger.LogDebug(
             "Placing order for restaurant {RestaurantId} with {ItemCount} line items",
@@ -140,13 +149,18 @@ public class OrderService : IOrderService
         decimal tip = request.TipEtb ?? 0m;
         decimal totalEtb = itemsTotal + deliveryFee + tip;
 
+        var customer = customerId > 0 ? _userStore.GetById(customerId) : null;
+        var customerName = !string.IsNullOrWhiteSpace(customer?.Name)
+            ? customer.Name
+            : request.CustomerName;
+
         int nextId = _orders.Count > 0 ? _orders.Max(o => o.Id) + 1 : 1;
         var order = new Order
         {
             Id = nextId,
             RestaurantId = request.RestaurantId,
             CustomerId = customerId,
-            CustomerName = request.CustomerName,
+            CustomerName = customerName,
             CustomerPhone = request.CustomerPhone,
             DeliveryAddress = request.DeliveryAddress,
             IsDelivery = request.IsDelivery,
@@ -166,6 +180,9 @@ public class OrderService : IOrderService
             order.RestaurantId,
             order.Items.Count,
             order.TotalAmount);
+
+        await _eventDispatcher.PublishAsync(new OrderPlacedEvent(order, restaurant.Name), cancellationToken);
+
         return Result<Order>.Success(order);
     }
 

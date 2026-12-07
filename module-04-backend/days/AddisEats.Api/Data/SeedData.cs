@@ -8,13 +8,14 @@ public static class SeedData
     public static List<User> CreateSeedUsers(IPasswordHasher<User> passwordHasher)
     {
         var seededAt = new DateTime(2026, 11, 28, 0, 0, 0, DateTimeKind.Utc);
-        var entries = new (int Id, string Name, string Mobile, string Role, string PlainPassword, bool IsVerified)[]
+        var entries = new (int Id, string Name, string Email, string Mobile, string Role, string PlainPassword, bool IsVerified)[]
         {
-            (1, "Abebe Kebede", "+251911111111", UserRoles.Customer, "CustomerPass123!", false),
-            (2, "Bole Doro & Kitfo", "+251922222222", UserRoles.Restaurant, "RestaurantPass123!", true),
-            (3, "Dawit Tadesse", "+251933333333", UserRoles.Courier, "CourierPass123!", false),
-            (4, "Tadesse Belay", "+251944444444", UserRoles.Customer, "CustomerPass123!", false),
-            (5, "Platform Admin", "+251955555555", UserRoles.Admin, "AdminPass123!", false)
+            (1, "Abebe Kebede", "abebe.kebede@addiseats.et", "+251911111111", UserRoles.Customer, "CustomerPass123!", false),
+            (2, "Bole Doro & Kitfo", "orders@boledoro.et", "+251922222222", UserRoles.Restaurant, "RestaurantPass123!", true),
+            (3, "Dawit Tadesse", "dawit.tadesse@addiseats.et", "+251933333333", UserRoles.Courier, "CourierPass123!", false),
+            (4, "Tadesse Belay", "tadesse.belay@addiseats.et", "+251944444444", UserRoles.Customer, "CustomerPass123!", false),
+            (5, "Platform Admin", "admin@addiseats.et", "+251955555555", UserRoles.Admin, "AdminPass123!", false),
+            (6, "Selam <script>alert('xss')</script> Tesfaye", "selam.tesfaye@addiseats.et", "+251966666666", UserRoles.Customer, "CustomerPass123!", false)
         };
 
         var users = new List<User>(entries.Length);
@@ -24,6 +25,7 @@ public static class SeedData
             {
                 Id = entry.Id,
                 Name = entry.Name,
+                Email = entry.Email,
                 MobileNumber = entry.Mobile,
                 Role = entry.Role,
                 IsVerified = entry.IsVerified,

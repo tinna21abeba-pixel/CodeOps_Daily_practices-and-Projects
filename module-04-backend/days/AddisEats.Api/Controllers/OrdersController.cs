@@ -104,13 +104,13 @@ public class OrdersController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity)]
-    public IActionResult Create([FromBody] CreateOrderRequest request)
+    public async Task<IActionResult> Create([FromBody] CreateOrderRequest request)
     {
         var userIdValue = User.FindFirstValue(JwtRegisteredClaimNames.Sub)
             ?? User.FindFirstValue(ClaimTypes.NameIdentifier);
         _ = int.TryParse(userIdValue, out var customerId);
 
-        var result = _orderService.Place(request, customerId);
+        var result = await _orderService.PlaceAsync(request, customerId, HttpContext.RequestAborted);
         if (result.IsFailure)
         {
             var problemDetails = new ProblemDetails

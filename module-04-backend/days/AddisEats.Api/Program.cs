@@ -1,4 +1,5 @@
 using AddisEats.Api.Auth;
+using AddisEats.Api.Events;
 using AddisEats.Api.Filters;
 using AddisEats.Api.Middleware;
 using AddisEats.Api.Models;
@@ -24,6 +25,7 @@ builder.WebHost.ConfigureKestrel(options =>
     options.Limits.MaxRequestBodySize = 2 * 1024 * 1024;
 });
 builder.Services.Configure<DeliveryOptions>(builder.Configuration.GetSection("Delivery"));
+builder.Services.Configure<EmailOptions>(builder.Configuration.GetSection("Email"));
 
 builder.Services.AddControllers(options =>
     {
@@ -61,6 +63,15 @@ builder.Services.AddSingleton<IUserStore, InMemoryUserStore>();
 builder.Services.AddSingleton<IRefreshTokenStore, InMemoryRefreshTokenStore>();
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IFileStorage, LocalFileStorage>();
+builder.Services.AddSingleton<IEmailIdempotencyStore, InMemoryEmailIdempotencyStore>();
+builder.Services.AddSingleton<IEmailTemplateRenderer, EmailTemplateRenderer>();
+builder.Services.AddSingleton<ISmsTemplateRenderer, SmsTemplateRenderer>();
+builder.Services.AddScoped<FileEmailSender>();
+builder.Services.AddScoped<IEmailSender, ResilientEmailSender>();
+builder.Services.AddScoped<ISmsSender, FileSmsSender>();
+builder.Services.AddScoped<IDomainEventDispatcher, DomainEventDispatcher>();
+builder.Services.AddScoped<IDomainEventHandler<OrderPlacedEvent>, OrderPlacedEmailHandler>();
+builder.Services.AddScoped<IDomainEventHandler<OrderPlacedEvent>, OrderPlacedSmsHandler>();
 
 var jwtKey = builder.Configuration["Jwt:Key"]
     ?? throw new InvalidOperationException("JWT signing key (Jwt:Key) is missing.");

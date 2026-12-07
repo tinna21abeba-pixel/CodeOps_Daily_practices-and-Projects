@@ -1,0 +1,14 @@
+Order Confirmed - Addis Eats
+
+Hello {{CustomerName}},
+
+Your order #{{OrderId}} from {{RestaurantName}} has been confirmed.
+
+Items:
+{{Items}}
+
+Total: {{Total}}
+Placed on: {{PlacedAt}}
+Delivery address: {{DeliveryAddress}}
+
+Thank you for ordering with Addis Eats.

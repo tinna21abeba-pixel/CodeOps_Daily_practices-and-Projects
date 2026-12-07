@@ -7,6 +7,6 @@ public interface IOrderService
 {
     Order? GetById(int id);
     IEnumerable<Order> GetAll();
-    Result<Order> Place(CreateOrderRequest request, int customerId = 0);
+    Task<Result<Order>> PlaceAsync(CreateOrderRequest request, int customerId = 0, CancellationToken cancellationToken = default);
     Result<Order> UpdateStatus(int id, OrderStatus status);
 }

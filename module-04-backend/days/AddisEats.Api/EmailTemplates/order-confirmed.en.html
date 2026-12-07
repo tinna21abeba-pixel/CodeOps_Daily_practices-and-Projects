@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Order Confirmed - Addis Eats</title>
+</head>
+<body style="font-family: Arial, sans-serif; color: #1f2937; line-height: 1.5;">
+  <h1>Order Confirmed</h1>
+  <p>Hello {{CustomerName}},</p>
+  <p>Your order <strong>#{{OrderId}}</strong> from <strong>{{RestaurantName}}</strong> has been confirmed.</p>
+  <h2>Items</h2>
+  <ul>
+{{Items}}
+  </ul>
+  <p><strong>Total:</strong> {{Total}}</p>
+  <p><strong>Placed on:</strong> {{PlacedAt}}</p>
+  <p><strong>Delivery address:</strong> {{DeliveryAddress}}</p>
+  <p>Thank you for ordering with Addis Eats.</p>
+</body>
+</html>

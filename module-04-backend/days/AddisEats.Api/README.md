@@ -1239,3 +1239,55 @@ Added `[ProducesResponseType(..., StatusCodes.Status401Unauthorized)]` and `[Pro
 | `DeliveryConfirmationUploaded` | `POST /api/v1/orders/{id}/confirmation` (`OrdersController.UploadConfirmation`) | Customer & Admin | Email / Audit Log | Delivery proof photo attached to order | Async after upload | `delivery-confirmation:{orderId}:{storedFileName}` |
 | `PaymentProcessed` | `GET /api/v1/payment` (`PaymentController.ProcessPayment`) | Customer | SMS / Receipt | Payment provider confirmation code and ETB amount | Immediate async | `payment-processed:{provider}:{confirmationCode}` |
 | `PaymentDeclined` | `GET /api/v1/payment` (`PaymentController.ProcessPayment`) | Customer | API Error (`402`) + Audit Log | Declined payment guidance (no outbound email/SMS) | Synchronous response | `payment-declined:{correlationId}` |
+
+---
+
+## Exercise 2 - `IEmailSender`, `EmailMessage`, and `FileEmailSender`
+
+- Added `Models/EmailMessage.cs` requiring both `HtmlBody` and `TextBody` (validated non-whitespace in the constructor) along with `To` and `Subject`.
+- Added `Services/IEmailSender.cs` and `Services/FileEmailSender.cs` writing MIME `multipart/alternative` `.eml` files containing both `text/plain` and `text/html` parts to `outbox/`.
+- Added `outbox/` to `.gitignore` so generated `.eml` files stay untracked.
+
+---
+
+## Exercise 3 - Order-Confirmed HTML & Plain-Text Templates
+
+- Added `EmailTemplates/order-confirmed.en.html` and `EmailTemplates/order-confirmed.en.txt` with placeholders (`{{CustomerName}}`, `{{OrderId}}`, `{{RestaurantName}}`, `{{Items}}`, `{{Total}}`, `{{PlacedAt}}`, `{{DeliveryAddress}}`).
+- Added `Email` on `User` and `SeedData` users (`abebe.kebede@addiseats.et`, `tadesse.belay@addiseats.et`, etc.) and `Services/EmailTemplateRenderer.cs` to render `.eml` files for seeded customers.
+
+---
+
+## Exercise 4 - HTML Encoding for Untrusted Customer Input
+
+- Seeded customer `6` in `Data/SeedData.cs` with name `Selam <script>alert('xss')</script> Tesfaye` (`+251966666666`).
+- Before encoding, rendering produced raw `<script>alert('xss')</script>` inside the HTML body; updated `EmailTemplateRenderer` to encode every dynamic HTML value with `WebUtility.HtmlEncode` (`&lt;script&gt;alert(&#39;xss&#39;)&lt;/script&gt;`, `Bole Doro &amp; Kitfo`, `Piassa &lt;b&gt;Gate 2&lt;/b&gt;`) while keeping the `text/plain` body unencoded.
+
+---
+
+## Exercise 5 - ETB Currency & Addis Local Time Formatting
+
+- Added `Common/EthiopianFormatting.cs` to format amounts as `ETB` to two decimal places (`ETB 530.00`, `ETB 1,360.00`) with `CultureInfo.InvariantCulture` and convert UTC timestamps to `Africa/Addis_Ababa` (`2026-12-07 21:08 EAT (UTC+03:00)`).
+- Confirmed both `Total: ETB 530.00` and `Placed on: 2026-12-07 21:08 EAT (UTC+03:00)` in the generated `.eml` file.
+
+---
+
+## Exercise 6 - Retry with Exponential Backoff and Idempotency Key
+
+- Added `IdempotencyKey` (`order-confirmed:{orderId}`) to `EmailMessage`, `Services/InMemoryEmailIdempotencyStore.cs`, and `Services/ResilientEmailSender.cs` with exponential backoff (`100 ms`, `200 ms`) up to `MaxRetryAttempts` (`3`).
+- Simulated timeouts on the first two attempts (`Email:SimulateTimeoutsBeforeSuccess=2`): attempts 1 and 2 logged `TimeoutException` warnings and waited `100 ms` and `200 ms`, attempt 3 delivered `order-confirmed_3_08da64283385eef0.eml` with `X-Idempotency-Key: order-confirmed:3`, and only one `.eml` file was produced.
+
+---
+
+## Exercise 7 - Domain Event (`OrderPlacedEvent`) Outside `OrderService`
+
+- Added `Events/OrderPlacedEvent.cs`, `Events/IDomainEventHandler.cs`, `Events/IDomainEventDispatcher.cs`, `Events/DomainEventDispatcher.cs`, and `Events/OrderPlacedEmailHandler.cs`.
+- Updated `Services/OrderService.cs` to publish `OrderPlacedEvent` via `IDomainEventDispatcher` and removed all email references from `OrderService` (confirmed zero matches for `email` in `Services/OrderService.cs`).
+
+---
+
+## Exercise 8 - Order-Confirmed SMS & Amharic Character Count
+
+- Added `SmsTemplates/order-confirmed.en.txt`, `Models/SmsMessage.cs`, `Services/SmsTemplateRenderer.cs`, `Services/FileSmsSender.cs`, and `Events/OrderPlacedSmsHandler.cs`.
+- Rendered SMS body (`105` characters):
+  `Addis Eats: Order #3 at Bole Doro & Kitfo confirmed. Total ETB 530.00 (2026-12-07 21:08 EAT (UTC+03:00)).`
+- In Amharic, Ethiopic script forces SMS encoding from GSM-7 (`160` characters per segment) to UCS-2 (`70` characters for a single segment, `67` per concatenated part), so this `105`-character count splits into 2 billed SMS segments.
