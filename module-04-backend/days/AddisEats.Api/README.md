@@ -1352,3 +1352,82 @@ Added `[ProducesResponseType(..., StatusCodes.Status401Unauthorized)]` and `[Pro
 Running two instances of this API behind a load balancer breaks real-time order updates and SignalR connections in two ways. First, SignalR's default connection and group registry lives in each process's memory, so if a customer's WebSocket connects to Instance A and joins `order:3`, and a restaurant's `PATCH /api/v1/orders/3/status` request is routed to Instance B, Instance B only broadcasts to connections in Instance B's memory and the customer on Instance A never receives the status push. Second, if the load balancer routes the HTTP `/hubs/orders/negotiate` request to Instance A and the follow-up WebSocket or long-polling request to Instance B without sticky sessions, the handshake fails with `404` because Instance B has no record of the negotiated connection token (in addition to our in-memory `OrderService`, `InMemoryUserStore`, and `InMemoryEmailIdempotencyStore` states being isolated per instance).
 
 The fix for sharing SignalR groups and broadcasts across multiple API instances is called a **SignalR backplane** (typically a **Redis backplane** configured with `AddStackExchangeRedis(...)` or a managed **Azure SignalR Service**), paired with load-balancer sticky sessions (or WebSockets-only with `skipNegotiation: true`) and a shared external database/cache so every instance reads and writes the same order and idempotency state.
+
+---
+
+# Addis Eats API - Postman & Newman Regression Testing Exercises
+
+## Exercise 1 - Import `docs/openapi.json` into Numbered Controller Folders
+
+- Imported `docs/openapi.json` into `postman/AddisEats.Api.postman_collection.json` using `openapi-to-postmanv2` and organized the requests into numbered folders matching `Controllers/*.cs`:
+  - `01 - Auth` (`AuthController`)
+  - `02 - Delivery` (`DeliveryController`)
+  - `03 - Health` (`HealthController`)
+  - `04 - MenuItems` (`MenuItemsController`)
+  - `05 - Orders` (`OrdersController`)
+  - `06 - Payments` (`PaymentController`)
+  - `07 - Restaurants` (`RestaurantsController`)
+- **What the OpenAPI import could not generate:**
+  - **Endpoints added after the `docs/openapi.json` snapshot:** `AuthController` (`/api/v1/auth/register`, `login`, `refresh`, `logout`), `MenuItemsController` (`/api/v1/menu-items/{id}/photo` POST/GET), `RestaurantsController` (`POST /api/v1/restaurants/{id}/menu`, `GET /api/v1/restaurants/dashboard`), `OrdersController` (`POST/GET /api/v1/orders/{id}/confirmation`), plus the `Map("/admin")` middleware branch and `/hubs/orders` SignalR hub.
+  - **Runtime `baseUrl`:** `docs/openapi.json` has no `servers` array, so `baseUrl` defaulted to `/` instead of `http://localhost:5095`.
+  - **Authentication and secrets:** No `securitySchemes` or `security` block existed in `docs/openapi.json`, so every request imported with `auth: null` and without Bearer token inheritance, credentials, or `X-Api-Key` headers.
+  - **Valid domain inputs:** Request bodies and query parameters were populated with OpenAPI type placeholders (`"<string>"`, `"<integer>"`, `"<double>"`, `"<boolean>"`) instead of valid Ethiopian mobile numbers (`+2519...`), seeded restaurant/menu item IDs, or valid ETB amounts; `Accept` headers also defaulted to `text/plain`.
+  - **Executable test logic & state chaining:** Pre-request scripts (unique customer generation), dynamic environment captures (`accessToken`, `orderId`), status/schema/business assertions, negative test variations, and cross-account authorization tests.
+
+## Exercise 2 - Local Environment Without Stored Passwords
+
+- Created `postman/local.postman_environment.json` with `baseUrl` (`http://localhost:5095`), seeded non-secret account identifiers (`customerMobile`, `secondCustomerMobile`, `restaurantMobile`, `courierMobile`, `adminMobile`), and empty secret placeholders (`customerPassword`, `restaurantPassword`, `adminPassword`).
+- No passwords are stored in the environment file; Newman reads them from process environment variables at runtime via `--env-var "customerPassword=$ADDISEATS_PASSWORD"`.
+
+## Exercise 3 - Setup Folder with Unique Customer & Access Token Capture
+
+- Added `00 - Setup` to `postman/AddisEats.Api.postman_collection.json` with:
+  1. `Register unique customer account returns 201 Created` (`POST /api/v1/auth/register`): pre-request script verifies `customerPassword` is supplied from the process environment and generates a unique `+25197xxxxxxx` mobile number and customer name (`uniqueCustomerMobile`, `uniqueCustomerName`), storing `customerId` from the `201` response.
+  2. `Log in registered customer and capture access token` (`POST /api/v1/auth/login`): authenticates with `{{uniqueCustomerMobile}}` and `{{customerPassword}}`, asserting `200 OK` and capturing `accessToken` and `refreshToken` into the environment.
+
+## Exercise 4 - Twelve Regression Suite Scenarios (Named by Outcome)
+
+Replaced the raw OpenAPI placeholders with the 12 outcome-named regression scenarios across the numbered controller folders:
+
+| # | Folder | Request Name (Outcome) | Method & Path | Expected Status |
+|---|---|---|---|---|
+| 1 | `02 - Delivery` | `Delivery options returns free-delivery threshold` | `GET /api/v1/delivery/options` | `200` |
+| 2 | `03 - Health` | `Health check confirms service availability` | `GET /api/v1/health` | `200` |
+| 3 | `03 - Health` | `Protected health endpoint accepts valid bearer token` | `GET /api/v1/health/protected` | `200` |
+| 4 | `05 - Orders` | `Place order without authentication returns 401` | `POST /api/v1/orders` | `401` |
+| 5 | `05 - Orders` | `Place valid order computes server total and returns 201` | `POST /api/v1/orders` | `201` |
+| 6 | `05 - Orders` | `Place order at closed restaurant returns 409 Conflict` | `POST /api/v1/orders` | `409` |
+| 7 | `05 - Orders` | `Place order with mismatched menu item returns 422` | `POST /api/v1/orders` | `422` |
+| 8 | `06 - Payments` | `Process valid payment returns CBE Birr confirmation` | `GET /api/v1/payment?amount=250.00` | `200` |
+| 9 | `07 - Restaurants` | `List restaurants returns DTO array within page limit` | `GET /api/v1/restaurants?page=1&limit=5` | `200` |
+| 10 | `07 - Restaurants` | `Unknown query parameter on restaurant search returns 400` | `GET /api/v1/restaurants?unknownParam=invalid` | `400` |
+| 11 | `07 - Restaurants` | `Nonexistent restaurant returns 404 Not Found` | `GET /api/v1/restaurants/9999` | `404` |
+| 12 | `07 - Restaurants` | `List restaurant menu items returns restaurant dishes` | `GET /api/v1/restaurants/1/menu` | `200` |
+
+## Exercise 5 - Strict Schema Tests (`additionalProperties: false`) & Entity Leak Verification
+
+- Added `pm.response.to.have.jsonSchema(...)` assertions with `additionalProperties: false` to both list endpoints:
+  - `GET /api/v1/restaurants?page=1&limit=5` (`RestaurantDto`: `id`, `name`, `area`, `address`, `phone`, `deliveryFee`)
+  - `GET /api/v1/restaurants/1/menu` (`MenuItem`: `id`, `name`, `category`, `price`)
+- **Deliberate entity-vs-DTO verification:** Temporarily changed `RestaurantsController.Search` to return the `Restaurant` entity (`return Ok(restaurants);`) instead of `restaurants.Select(r => r.ToDto())`. Newman failed assertion `Response matches strict RestaurantDto schema (additionalProperties: false)` with `expected data to satisfy schema but found following errors: data[0] should NOT have additional properties...` because `ownerPhone`, `ownerUserId`, `commissionRate`, and `menu` leaked into the response. Restored `.ToDto()` and confirmed all assertions pass.
+
+## Exercise 6 - Cross-Account Order Isolation Test (`403 Forbidden`)
+
+- Added `Log in as second customer for cross-account isolation check` (`POST /api/v1/auth/login` using `{{secondCustomerMobile}}`) in `01 - Auth` to capture `secondCustomerToken`.
+- Added `Second customer reading first customer order returns 403 Forbidden` (`GET /api/v1/orders/{{createdOrderId}}` with `Bearer {{secondCustomerToken}}`) in `05 - Orders`, explicitly asserting `pm.response.to.have.status(403)`.
+
+## Exercise 7 - Two Consecutive Newman Runs Without Touching the Database
+
+- Ran the full collection twice back-to-back against a single live `AddisEats.Api` instance without restarting or resetting its in-memory store.
+- **What Run 2 surfaced:** Because `00 - Setup` generates a fresh unique customer (`+25197xxxxxxx`) and captures a dynamic `createdOrderId` (`/api/v1/orders/3` on Run 1, `/api/v1/orders/4` on Run 2), registration and order creation stayed idempotent across runs. However, `AuthController` enforces a `5 req/min` fixed-window rate limiter (`[EnableRateLimiting("auth")]`), so the 6th auth request on an immediate second run returned `429 Too Many Requests` (`Retry-After: 60`).
+- **Suite fix:** Added `429` `Retry-After` backoff and `pm.execution.setNextRequest(pm.info.requestName)` retry handling to the auth requests in `00 - Setup` and `01 - Auth` (zero delay on normal runs, automatic wait-and-retry when `429` occurs). Both consecutive runs passed with `33/33` assertions (`0` failed).
+
+## Exercise 8 - HTML Report Export & Run Command
+
+- Exported the sanitized HTML report (via `--reporter-htmlextra-skipSensitiveData`) to `docs/newman-report.html`.
+- **How to run the suite:** Export `ADDISEATS_PASSWORD` in your shell and run Newman from `module-04-backend/days/AddisEats.Api`:
+
+```bash
+export ADDISEATS_PASSWORD="CustomerPass123!"
+newman run postman/AddisEats.Api.postman_collection.json -e postman/local.postman_environment.json --env-var "customerPassword=$ADDISEATS_PASSWORD" -r cli,htmlextra --reporter-htmlextra-export docs/newman-report.html --reporter-htmlextra-skipSensitiveData
+```
