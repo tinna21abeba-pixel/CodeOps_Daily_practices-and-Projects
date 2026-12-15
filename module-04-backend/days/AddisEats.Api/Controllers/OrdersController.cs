@@ -5,6 +5,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using AddisEats.Api.Background;
 using AddisEats.Api.Common;
 using AddisEats.Api.Models;
 using AddisEats.Api.Services;
@@ -18,17 +19,23 @@ using AddisEats.Api.Validation;
 public class OrdersController : ControllerBase
 {
     private readonly IOrderService _orderService;
+    private readonly IRestaurantService _restaurantService;
+    private readonly INotificationJobQueue _notificationQueue;
     private readonly IAuthorizationService _authorizationService;
     private readonly IFileStorage _fileStorage;
     private readonly IClock _clock;
 
     public OrdersController(
         IOrderService orderService,
+        IRestaurantService restaurantService,
+        INotificationJobQueue notificationQueue,
         IAuthorizationService authorizationService,
         IFileStorage fileStorage,
         IClock clock)
     {
         _orderService = orderService;
+        _restaurantService = restaurantService;
+        _notificationQueue = notificationQueue;
         _authorizationService = authorizationService;
         _fileStorage = fileStorage;
         _clock = clock;
@@ -125,6 +132,11 @@ public class OrdersController : ControllerBase
         }
 
         var order = result.Value!;
+        var restaurantName = _restaurantService.GetById(order.RestaurantId)?.Name ?? "Addis Eats";
+        await _notificationQueue.EnqueueAsync(
+            new OrderConfirmationEmailJob(order, restaurantName),
+            CancellationToken.None);
+
         return CreatedAtAction(nameof(GetById), new { id = order.Id }, order);
     }
 

@@ -14,13 +14,16 @@ public class HealthController : ControllerBase
 {
     private readonly IClock _clock1;
     private readonly IClock _clock2;
+    private readonly IRequestCounter _counter;
 
     public HealthController(
         IClock clock1,
-        IClock clock2)
+        IClock clock2,
+        IRequestCounter counter)
     {
         _clock1 = clock1;
         _clock2 = clock2;
+        _counter = counter;
     }
 
     [HttpGet]
@@ -74,5 +77,31 @@ public class HealthController : ControllerBase
         return Ok(new ProtectedHealthResponse(
             User.Identity?.Name,
             User.Identity?.IsAuthenticated ?? false));
+    }
+
+    [AllowAnonymous]
+    [HttpPost("counter/increment")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public IActionResult IncrementCounter()
+    {
+        var count = _counter.Increment();
+        return Ok(new { count });
+    }
+
+    [AllowAnonymous]
+    [HttpGet("counter")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public IActionResult GetCounter()
+    {
+        return Ok(new { count = _counter.Count });
+    }
+
+    [AllowAnonymous]
+    [HttpPost("counter/reset")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    public IActionResult ResetCounter()
+    {
+        _counter.Reset();
+        return Ok(new { count = _counter.Count });
     }
 }

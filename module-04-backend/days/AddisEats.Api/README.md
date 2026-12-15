@@ -1431,3 +1431,64 @@ Replaced the raw OpenAPI placeholders with the 12 outcome-named regression scena
 export ADDISEATS_PASSWORD="CustomerPass123!"
 newman run postman/AddisEats.Api.postman_collection.json -e postman/local.postman_environment.json --env-var "customerPassword=$ADDISEATS_PASSWORD" -r cli,htmlextra --reporter-htmlextra-export docs/newman-report.html --reporter-htmlextra-skipSensitiveData
 ```
+
+---
+
+# Addis Eats API - Background Jobs, Channels & Concurrency Exercises
+
+## Exercise 1 - Deferred Work Job Map
+
+| Deferred Work | Trigger | Queue / Execution Mechanism | Loss Consequence | Mitigation |
+|---|---|---|---|---|
+| Order confirmation email (`OrderConfirmationEmailJob`) | `POST /api/v1/orders` (`201 Created`) | Bounded in-process `Channel<NotificationJob>` (`NotificationWorker`) | Customer misses confirmation email on abrupt process crash before drain | Idempotency key (`order-confirmed-{orderId}`) + `ResilientEmailSender` exponential backoff; move to durable outbox/broker in production |
+| Order confirmation SMS (`OrderPlacedSmsHandler`) | `OrderPlacedEvent` on order placement | Fast local file outbox (or `Channel<NotificationJob>` in production) | Customer misses SMS alert if gateway/process fails mid-request | Idempotency key (`order-confirmed-sms-{orderId}`) prevents duplicate sends on retry |
+| Real-time order status push (`OrderStatusChangedHubHandler`) | `PATCH /api/v1/orders/{id}/status` | Direct SignalR `IHubContext<OrderHub>` push (`order:{id}` group) | Connected client misses a live UI transition while disconnected | Client self-heals via `onreconnected` re-join + `GET /api/v1/orders/{id}` HTTP refetch |
+| Orphaned upload cleanup (`OrphanedFileSweeperService`) | Hourly timer (`BackgroundService`) | Periodic `Task.Delay(1h, stoppingToken)` loop scanning upload root | Unreferenced files remain on disk until the next hourly sweep | Next hourly cycle automatically cleans remaining orphans; grace window protects active uploads |
+| Request timing & audit logging (`RequestTimingMiddleware`, `AuditActionFilter`) | Every HTTP request / controller action | Inline structured logging to configured log sink | Missing trace/audit entry for that single HTTP request | Kept inline with correlation IDs so queue backpressure cannot stall diagnostics |
+
+## Exercise 2 - Bounded `Channel<T>` Queue & `NotificationWorker`
+
+- Added `Background/NotificationJob.cs`, `Background/INotificationJobQueue.cs`, `Background/BoundedNotificationQueue.cs` (bounded `Channel.CreateBounded<OrderConfirmationEmailJob>(capacity: 100)` with `BoundedChannelFullMode.Wait`), and `Background/NotificationWorker.cs` (`BackgroundService`).
+- Registered `INotificationJobQueue` as a singleton and `NotificationWorker` via `AddHostedService<NotificationWorker>()` in `Program.cs`.
+
+## Exercise 3 - Scoped Dependency Resolution via `IServiceScopeFactory`
+
+- **Direct scoped injection failure:** `AddisEats.Api` uses in-memory stores rather than an EF Core `DbContext`, so injecting scoped `IEmailSender` directly into `NotificationWorker` (a singleton `IHostedService`) threw at startup:
+  `System.InvalidOperationException: Cannot consume scoped service 'AddisEats.Api.Services.IEmailSender' from singleton 'Microsoft.Extensions.Hosting.IHostedService'.`
+- **Fix:** Replaced direct scoped injection with `IServiceScopeFactory` in `NotificationWorker.ExecuteAsync`, calling `_scopeFactory.CreateScope()` once per dequeued job to resolve `IUserStore`, `IEmailTemplateRenderer`, and `IEmailSender`.
+
+## Exercise 4 - Move Email Send Out of Request Path & Benchmark
+
+- Removed synchronous `OrderPlacedEmailHandler` registration from `Program.cs` and updated `OrdersController.Create` to enqueue `OrderConfirmationEmailJob` onto `INotificationJobQueue` and return `201 Created` immediately while `NotificationWorker` renders and sends `.eml` files asynchronously.
+- Measured 3 sequential `POST /api/v1/orders` requests with `Email__SimulateTimeoutsBeforeSuccess=2` (100 ms + 200 ms exponential retry backoff):
+  - **Before (inline email in request path):** `658.5 ms`, `321.3 ms`, `332.9 ms` (`~327 ms` steady state).
+  - **After (controller enqueues, worker sends):** `408.8 ms` (first-request JIT), `22.4 ms`, `23.9 ms` (`~23 ms` steady state), with `NotificationWorker` writing all 3 `.eml` files to `outbox/` asynchronously.
+
+## Exercise 5 - Hourly Orphaned-File Sweeper & Immediate Shutdown
+
+- Exposed `IFileStorage.RootPath` on `LocalFileStorage` and implemented `Background/OrphanedFileSweeperService : BackgroundService` (registered via `AddHostedService<OrphanedFileSweeperService>()`).
+- Sweeps unreferenced files in the upload root older than the 1-hour grace period once per hour using `await Task.Delay(TimeSpan.FromHours(1), stoppingToken);`, resolving `IFileStorage`, `IRestaurantService`, `IOrderService`, and `IClock` inside `IServiceScopeFactory.CreateScope()`.
+- Sent `SIGTERM` while the sweeper was waiting on the 1-hour delay; the process logged `OrphanedFileSweeperService stopped cleanly.` and exited with code `0` in `53 ms`.
+
+## Exercise 6 - Singleton Counter Race Condition & `Interlocked` Fix
+
+- Registered `IRequestCounter` (`Services/RequestCounter.cs`) as a singleton and exposed `POST /api/v1/health/counter/increment`, `GET /api/v1/health/counter`, and `POST /api/v1/health/counter/reset` on `HealthController`.
+- **With plain `++_count` (50 concurrent requests per round):**
+  - Round 1: `49` (1 lost update)
+  - Round 2: `50`
+  - Round 3: `49` (1 lost update)
+- **Fixed with `Interlocked.Increment(ref _count)`, `Interlocked.Exchange(ref _count, 0)`, and `Volatile.Read(ref _count)`:**
+  - Round 1: `50`
+  - Round 2: `50`
+  - Round 3: `50`
+
+## Exercise 7 - `.Result` and `.Wait()` Blocking-Call Audit
+
+- Searched all `.cs` files in `AddisEats.Api` for `.Result`, `.Wait(`, `.WaitAll(`, `.WaitAny(`, and `GetAwaiter().GetResult()`.
+- Found **0** blocking `Task.Result` or `.Wait()` calls to fix (the single regex match, `Filters/RejectUnknownQueryParamsFilter.cs:52`, is MVC's `ActionExecutingContext.Result` assignment, not `Task.Result`). All I/O and background paths already use `async`/`await`.
+
+## Exercise 8 - Enqueueing with Request `CancellationToken`
+
+- **Observation:** Passing `HttpContext.RequestAborted` into `_notificationQueue.EnqueueAsync` and onto `OrderConfirmationEmailJob` caused `NotificationWorker` to fail mid-retry with `System.Threading.Tasks.TaskCanceledException: A task was canceled.` (observed on orders `3` and `4` after the HTTP connection ended while `ResilientEmailSender` was backing off).
+- **One-line explanation:** An HTTP request's `CancellationToken` (`HttpContext.RequestAborted`) is cancelled as soon as the caller disconnects or the response completes, which aborts post-commit enqueues and background worker execution that must outlive the HTTP request.
+- **Fix:** Removed the caller token from `OrderConfirmationEmailJob`, passed `CancellationToken.None` to `_notificationQueue.EnqueueAsync` in `OrdersController.Create`, and bound `NotificationWorker` exclusively to the host's `stoppingToken`.

@@ -5,6 +5,8 @@ public class LocalFileStorage : IFileStorage
     private readonly string _rootPath;
     private readonly string _rootPrefix;
 
+    public string RootPath => _rootPath;
+
     public LocalFileStorage(IHostEnvironment environment, IConfiguration configuration)
     {
         var configuredPath = configuration["Storage:RootPath"];

@@ -1,4 +1,5 @@
 using AddisEats.Api.Auth;
+using AddisEats.Api.Background;
 using AddisEats.Api.Events;
 using AddisEats.Api.Filters;
 using AddisEats.Api.Hubs;
@@ -71,9 +72,12 @@ builder.Services.AddScoped<FileEmailSender>();
 builder.Services.AddScoped<IEmailSender, ResilientEmailSender>();
 builder.Services.AddScoped<ISmsSender, FileSmsSender>();
 builder.Services.AddScoped<IDomainEventDispatcher, DomainEventDispatcher>();
-builder.Services.AddScoped<IDomainEventHandler<OrderPlacedEvent>, OrderPlacedEmailHandler>();
 builder.Services.AddScoped<IDomainEventHandler<OrderPlacedEvent>, OrderPlacedSmsHandler>();
 builder.Services.AddScoped<IDomainEventHandler<OrderStatusChangedEvent>, OrderStatusChangedHubHandler>();
+builder.Services.AddSingleton<INotificationJobQueue, BoundedNotificationQueue>();
+builder.Services.AddSingleton<IRequestCounter, RequestCounter>();
+builder.Services.AddHostedService<NotificationWorker>();
+builder.Services.AddHostedService<OrphanedFileSweeperService>();
 builder.Services.AddSignalR()
     .AddJsonProtocol(options =>
     {
