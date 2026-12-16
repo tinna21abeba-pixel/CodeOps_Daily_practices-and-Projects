@@ -58,6 +58,24 @@ public record Error(string Code, string Message, int StatusCode = 400)
     public static Error FileNotFound(string detail = "The requested file could not be found.") =>
         new("FILE_NOT_FOUND", detail, 404);
 
+    public static Error ComplaintNotFound(int id) =>
+        new("COMPLAINT_NOT_FOUND", $"The requested complaint with ID {id} could not be found.", 404);
+
+    public static Error AiFeatureDisabled(string detail = "AI complaint classification is currently disabled.") =>
+        new("AI_FEATURE_DISABLED", detail, 503);
+
+    public static Error AiNotConfigured(string detail = "AI classification service is not configured with an API key.") =>
+        new("AI_NOT_CONFIGURED", detail, 503);
+
+    public static Error AiTimeout(string detail = "The AI classification request exceeded the configured timeout.") =>
+        new("AI_TIMEOUT", detail, 504);
+
+    public static Error AiProviderError(string detail = "The AI provider returned an unsuccessful response.") =>
+        new("AI_PROVIDER_ERROR", detail, 502);
+
+    public static Error AiInvalidResponse(string detail = "The AI provider returned an unreadable response envelope.") =>
+        new("AI_INVALID_RESPONSE", detail, 502);
+
     public static Error InternalServerError(string detail = "An unexpected error occurred on the server. Please contact support with the trace identifier.") =>
         new("INTERNAL_SERVER_ERROR", detail, 500);
 }

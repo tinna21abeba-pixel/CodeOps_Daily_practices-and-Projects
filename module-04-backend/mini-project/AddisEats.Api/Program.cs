@@ -21,6 +21,9 @@ using System.Reflection;
 using System.IO;
 using Microsoft.OpenApi.Models;
 using AddisEats.Api.Services.Auth;
+using AddisEats.Api.Services.AI;
+using AddisEats.Api.Services.Complaints;
+using Microsoft.Extensions.Options;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
 using System.Globalization;
@@ -37,6 +40,7 @@ builder.WebHost.ConfigureKestrel(options =>
 });
 
 builder.Services.Configure<MenuOptions>(builder.Configuration.GetSection(MenuOptions.SectionName));
+builder.Services.Configure<AiOptions>(builder.Configuration.GetSection(AiOptions.SectionName));
 
 builder.Services.AddControllers(options =>
     {
@@ -96,6 +100,22 @@ builder.Services.AddScoped<IResturantService, ResturantService>();
 builder.Services.AddScoped<IRestuarantService, ResturantService>();
 builder.Services.AddScoped<IPaymentService, PaymentService>();
 builder.Services.AddScoped<IFileStorage, LocalFileStorage>();
+builder.Services.AddMemoryCache();
+builder.Services.AddSingleton<IPiiRedactor, PiiRedactor>();
+builder.Services.AddSingleton<IComplaintClassificationCache, MemoryComplaintClassificationCache>();
+builder.Services.AddSingleton<IComplaintService, ComplaintService>();
+builder.Services.AddSingleton<IComplaintClassificationQueue, ChannelComplaintClassificationQueue>();
+builder.Services.AddScoped<IComplaintClassificationService, ComplaintClassificationService>();
+builder.Services.AddHttpClient<IAiClient, OpenAiCompatibleAiClient>((sp, client) =>
+{
+    var aiOptions = sp.GetRequiredService<IOptions<AiOptions>>().Value;
+    if (Uri.TryCreate(aiOptions.BaseUrl, UriKind.Absolute, out var baseUri))
+    {
+        client.BaseAddress = baseUri;
+    }
+    client.Timeout = TimeSpan.FromSeconds(Math.Clamp(aiOptions.TimeoutSeconds, 1, 60));
+});
+builder.Services.AddHostedService<ComplaintClassificationBackgroundService>();
 
 
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
