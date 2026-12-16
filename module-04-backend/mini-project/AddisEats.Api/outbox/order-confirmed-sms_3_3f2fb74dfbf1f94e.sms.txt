@@ -1,0 +1,5 @@
+To: +251911234567
+Characters: 77
+Idempotency-Key: order-confirmed-sms:3
+
+AddisEats: Order #3 at Yod Abyssinia confirmed. Total ETB 500.00 (09:18 EAT).

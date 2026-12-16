@@ -1,0 +1,2339 @@
+{
+  "info": {
+    "name": "AddisEats.Api Regression Suite",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "00 - Setup",
+      "item": [
+        {
+          "name": "Register unique customer returns 200 OK",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const password = pm.environment.get(\"customerPassword\");",
+                  "if (!password) {",
+                  "  throw new Error(\"customerPassword is empty. Supply it via --env-var.\");",
+                  "}",
+                  "const suffix = `${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;",
+                  "pm.environment.set(\"uniqueCustomerEmail\", `customer.${suffix}@addiseats.et`);",
+                  "pm.environment.set(\"uniqueCustomerName\", `Customer ${suffix}`);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const retryCount = Number(pm.environment.get(\"_retrySetupRegister\") || 0);",
+                  "if (pm.response.code === 429 && retryCount < 2) {",
+                  "  const retryAfterSec = Number(pm.response.headers.get(\"Retry-After\") || 60);",
+                  "  const waitMs = (Math.max(1, retryAfterSec) + 1) * 1000;",
+                  "  pm.environment.set(\"_retrySetupRegister\", String(retryCount + 1));",
+                  "  pm.execution.setNextRequest(pm.info.requestName);",
+                  "  setTimeout(function () {}, waitMs);",
+                  "} else {",
+                  "  pm.environment.unset(\"_retrySetupRegister\");",
+                  "  pm.test(\"Status code is 200 OK\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "  });",
+                  "  pm.test(\"Registration message is returned\", function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.message).to.eql(\"Registration successful.\");",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "register"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{uniqueCustomerName}}\",\n  \"email\": \"{{uniqueCustomerEmail}}\",\n  \"password\": \"{{customerPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Log in unique customer and capture token",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get(\"customerPassword\")) {",
+                  "  throw new Error(\"customerPassword is empty. Supply it via --env-var.\");",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const retryCount = Number(pm.environment.get(\"_retryLoginCustomer\") || 0);",
+                  "if (pm.response.code === 429 && retryCount < 2) {",
+                  "  const retryAfterSec = Number(pm.response.headers.get(\"Retry-After\") || 60);",
+                  "  const waitMs = (Math.max(1, retryAfterSec) + 1) * 1000;",
+                  "  pm.environment.set(\"_retryLoginCustomer\", String(retryCount + 1));",
+                  "  pm.execution.setNextRequest(pm.info.requestName);",
+                  "  setTimeout(function () {}, waitMs);",
+                  "} else {",
+                  "  pm.environment.unset(\"_retryLoginCustomer\");",
+                  "  pm.test(\"Status code is 200 OK\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "  });",
+                  "  const body = pm.response.json();",
+                  "  pm.test(\"Response contains non-empty Bearer accessToken\", function () {",
+                  "    pm.expect(body.accessToken).to.be.a(\"string\").and.not.be.empty;",
+                  "    pm.expect(body.tokenType).to.eql(\"Bearer\");",
+                  "  });",
+                  "  pm.environment.set(\"customerToken\", body.accessToken);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{uniqueCustomerEmail}}\",\n  \"password\": \"{{customerPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Log in second customer and capture token",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get(\"secondCustomerPassword\")) {",
+                  "  throw new Error(\"secondCustomerPassword is empty. Supply it via --env-var.\");",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const retryCount = Number(pm.environment.get(\"_retryLoginCustomer2\") || 0);",
+                  "if (pm.response.code === 429 && retryCount < 2) {",
+                  "  const retryAfterSec = Number(pm.response.headers.get(\"Retry-After\") || 60);",
+                  "  const waitMs = (Math.max(1, retryAfterSec) + 1) * 1000;",
+                  "  pm.environment.set(\"_retryLoginCustomer2\", String(retryCount + 1));",
+                  "  pm.execution.setNextRequest(pm.info.requestName);",
+                  "  setTimeout(function () {}, waitMs);",
+                  "} else {",
+                  "  pm.environment.unset(\"_retryLoginCustomer2\");",
+                  "  pm.test(\"Status code is 200 OK\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "  });",
+                  "  const body = pm.response.json();",
+                  "  pm.test(\"Response contains non-empty Bearer accessToken\", function () {",
+                  "    pm.expect(body.accessToken).to.be.a(\"string\").and.not.be.empty;",
+                  "    pm.expect(body.tokenType).to.eql(\"Bearer\");",
+                  "  });",
+                  "  pm.environment.set(\"secondCustomerToken\", body.accessToken);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{secondCustomerEmail}}\",\n  \"password\": \"{{secondCustomerPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Log in verified restaurant and capture token",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get(\"restaurantPassword\")) {",
+                  "  throw new Error(\"restaurantPassword is empty. Supply it via --env-var.\");",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const retryCount = Number(pm.environment.get(\"_retryLoginRestaurant\") || 0);",
+                  "if (pm.response.code === 429 && retryCount < 2) {",
+                  "  const retryAfterSec = Number(pm.response.headers.get(\"Retry-After\") || 60);",
+                  "  const waitMs = (Math.max(1, retryAfterSec) + 1) * 1000;",
+                  "  pm.environment.set(\"_retryLoginRestaurant\", String(retryCount + 1));",
+                  "  pm.execution.setNextRequest(pm.info.requestName);",
+                  "  setTimeout(function () {}, waitMs);",
+                  "} else {",
+                  "  pm.environment.unset(\"_retryLoginRestaurant\");",
+                  "  pm.test(\"Status code is 200 OK\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "  });",
+                  "  const body = pm.response.json();",
+                  "  pm.test(\"Response contains non-empty Bearer accessToken\", function () {",
+                  "    pm.expect(body.accessToken).to.be.a(\"string\").and.not.be.empty;",
+                  "    pm.expect(body.tokenType).to.eql(\"Bearer\");",
+                  "  });",
+                  "  pm.environment.set(\"restaurantToken\", body.accessToken);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{restaurantEmail}}\",\n  \"password\": \"{{restaurantPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Log in unverified restaurant and capture token",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get(\"unverifiedRestaurantPassword\")) {",
+                  "  throw new Error(\"unverifiedRestaurantPassword is empty. Supply it via --env-var.\");",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const retryCount = Number(pm.environment.get(\"_retryLoginUnverified\") || 0);",
+                  "if (pm.response.code === 429 && retryCount < 2) {",
+                  "  const retryAfterSec = Number(pm.response.headers.get(\"Retry-After\") || 60);",
+                  "  const waitMs = (Math.max(1, retryAfterSec) + 1) * 1000;",
+                  "  pm.environment.set(\"_retryLoginUnverified\", String(retryCount + 1));",
+                  "  pm.execution.setNextRequest(pm.info.requestName);",
+                  "  setTimeout(function () {}, waitMs);",
+                  "} else {",
+                  "  pm.environment.unset(\"_retryLoginUnverified\");",
+                  "  pm.test(\"Status code is 200 OK\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "  });",
+                  "  const body = pm.response.json();",
+                  "  pm.test(\"Response contains non-empty Bearer accessToken\", function () {",
+                  "    pm.expect(body.accessToken).to.be.a(\"string\").and.not.be.empty;",
+                  "    pm.expect(body.tokenType).to.eql(\"Bearer\");",
+                  "  });",
+                  "  pm.environment.set(\"unverifiedRestaurantToken\", body.accessToken);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{unverifiedRestaurantEmail}}\",\n  \"password\": \"{{unverifiedRestaurantPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Log in courier and capture token",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get(\"courierPassword\")) {",
+                  "  throw new Error(\"courierPassword is empty. Supply it via --env-var.\");",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const retryCount = Number(pm.environment.get(\"_retryLoginCourier\") || 0);",
+                  "if (pm.response.code === 429 && retryCount < 2) {",
+                  "  const retryAfterSec = Number(pm.response.headers.get(\"Retry-After\") || 60);",
+                  "  const waitMs = (Math.max(1, retryAfterSec) + 1) * 1000;",
+                  "  pm.environment.set(\"_retryLoginCourier\", String(retryCount + 1));",
+                  "  pm.execution.setNextRequest(pm.info.requestName);",
+                  "  setTimeout(function () {}, waitMs);",
+                  "} else {",
+                  "  pm.environment.unset(\"_retryLoginCourier\");",
+                  "  pm.test(\"Status code is 200 OK\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "  });",
+                  "  const body = pm.response.json();",
+                  "  pm.test(\"Response contains non-empty Bearer accessToken\", function () {",
+                  "    pm.expect(body.accessToken).to.be.a(\"string\").and.not.be.empty;",
+                  "    pm.expect(body.tokenType).to.eql(\"Bearer\");",
+                  "  });",
+                  "  pm.environment.set(\"courierToken\", body.accessToken);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{courierEmail}}\",\n  \"password\": \"{{courierPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Log in admin and capture token",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.environment.get(\"adminPassword\")) {",
+                  "  throw new Error(\"adminPassword is empty. Supply it via --env-var.\");",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const retryCount = Number(pm.environment.get(\"_retryLoginAdmin\") || 0);",
+                  "if (pm.response.code === 429 && retryCount < 2) {",
+                  "  const retryAfterSec = Number(pm.response.headers.get(\"Retry-After\") || 60);",
+                  "  const waitMs = (Math.max(1, retryAfterSec) + 1) * 1000;",
+                  "  pm.environment.set(\"_retryLoginAdmin\", String(retryCount + 1));",
+                  "  pm.execution.setNextRequest(pm.info.requestName);",
+                  "  setTimeout(function () {}, waitMs);",
+                  "} else {",
+                  "  pm.environment.unset(\"_retryLoginAdmin\");",
+                  "  pm.test(\"Status code is 200 OK\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "  });",
+                  "  const body = pm.response.json();",
+                  "  pm.test(\"Response contains non-empty Bearer accessToken\", function () {",
+                  "    pm.expect(body.accessToken).to.be.a(\"string\").and.not.be.empty;",
+                  "    pm.expect(body.tokenType).to.eql(\"Bearer\");",
+                  "  });",
+                  "  pm.environment.set(\"adminToken\", body.accessToken);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"{{adminPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "01 - Auth and Access Control",
+      "item": [
+        {
+          "name": "Login with invalid password returns 401 Unauthorized",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const retryCount = Number(pm.environment.get(\"_retryInvalidLogin\") || 0);",
+                  "if (pm.response.code === 429 && retryCount < 2) {",
+                  "  const retryAfterSec = Number(pm.response.headers.get(\"Retry-After\") || 60);",
+                  "  const waitMs = (Math.max(1, retryAfterSec) + 1) * 1000;",
+                  "  pm.environment.set(\"_retryInvalidLogin\", String(retryCount + 1));",
+                  "  pm.execution.setNextRequest(pm.info.requestName);",
+                  "  setTimeout(function () {}, waitMs);",
+                  "} else {",
+                  "  pm.environment.unset(\"_retryInvalidLogin\");",
+                  "  pm.test(\"Status code is 401\", function () {",
+                  "    pm.response.to.have.status(401);",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{secondCustomerEmail}}\",\n  \"password\": \"{{customerPassword}}-invalid\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Admin orders without token returns 401 Unauthorized",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 401\", function () {",
+                  "  pm.response.to.have.status(401);",
+                  "});",
+                  "pm.test(\"ProblemDetails code is UNAUTHORIZED\", function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.code).to.eql(\"UNAUTHORIZED\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/orders/admin",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "orders",
+                "admin"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Customer accessing admin orders returns 403 Forbidden",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 403\", function () {",
+                  "  pm.response.to.have.status(403);",
+                  "});",
+                  "pm.test(\"ProblemDetails code is PERMISSION_DENIED\", function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.code).to.eql(\"PERMISSION_DENIED\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{customerToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/orders/admin",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "orders",
+                "admin"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Partner branch without X-API-Key returns 401 Unauthorized",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 401\", function () {",
+                  "  pm.response.to.have.status(401);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/partner",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "partner"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Partner branch with valid X-API-Key returns 200 OK",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Partner response indicates Authorized\", function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.status).to.eql(\"Authorized\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "X-API-Key",
+                "value": "{{partnerApiKey}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/partner",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "partner"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "02 - Health",
+      "item": [
+        {
+          "name": "Public health check returns 200 OK",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Health status is Healthy\", function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.status).to.eql(\"Healthy\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "health"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Admin deliberate error returns 500 Internal Server Error",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 500\", function () {",
+                  "  pm.response.to.have.status(500);",
+                  "});",
+                  "pm.test(\"ProblemDetails code is INTERNAL_SERVER_ERROR\", function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.code).to.eql(\"INTERNAL_SERVER_ERROR\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/health/error",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "health",
+                "error"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "03 - Restaurants and Discovery",
+      "item": [
+        {
+          "name": "List restaurants returns 200 OK and matches strict RestaurantDto schema",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "const schema = {",
+                  "  type: \"object\",",
+                  "  required: [\"data\", \"page\", \"pageSize\"],",
+                  "  additionalProperties: false,",
+                  "  properties: {",
+                  "    page: { type: \"integer\" },",
+                  "    pageSize: { type: \"integer\" },",
+                  "    data: {",
+                  "      type: \"array\",",
+                  "      minItems: 1,",
+                  "      items: {",
+                  "        type: \"object\",",
+                  "        required: [\"id\", \"name\", \"area\", \"deliveryFeeEtb\"],",
+                  "        additionalProperties: false,",
+                  "        properties: {",
+                  "          id: { type: \"integer\" },",
+                  "          name: { type: \"string\" },",
+                  "          area: { type: \"string\" },",
+                  "          deliveryFeeEtb: { type: \"number\" }",
+                  "        }",
+                  "      }",
+                  "    }",
+                  "  }",
+                  "};",
+                  "pm.test(\"Restaurant list matches strict schema (additionalProperties: false)\", function () {",
+                  "  pm.response.to.have.jsonSchema(schema);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/restaurants?page=1&limit=5",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "restaurants"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "5"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get restaurant by ID returns 200 OK",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Restaurant ID is 1\", function () {",
+                  "  pm.expect(pm.response.json().id).to.eql(1);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/restaurants/1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "restaurants",
+                "1"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get non-existent restaurant returns 404 Not Found",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 404\", function () {",
+                  "  pm.response.to.have.status(404);",
+                  "});",
+                  "pm.test(\"ProblemDetails code is RESTAURANT_NOT_FOUND\", function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.code).to.eql(\"RESTAURANT_NOT_FOUND\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/restaurants/999",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "restaurants",
+                "999"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Search restaurants with unknown query param returns 400 Bad Request",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 400\", function () {",
+                  "  pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test(\"ProblemDetails code is UNKNOWN_QUERY_PARAMETER\", function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.code).to.eql(\"UNKNOWN_QUERY_PARAMETER\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/restaurants?unexpectedParam=test",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "restaurants"
+              ],
+              "query": [
+                {
+                  "key": "unexpectedParam",
+                  "value": "test"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get restaurant menu returns 200 OK and matches strict MenuItemDto schema",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "const schema = {",
+                  "  type: \"array\",",
+                  "  minItems: 1,",
+                  "  items: {",
+                  "    type: \"object\",",
+                  "    required: [\"id\", \"name\", \"category\", \"price\"],",
+                  "    additionalProperties: false,",
+                  "    properties: {",
+                  "      id: { type: \"integer\" },",
+                  "      name: { type: \"string\" },",
+                  "      category: { type: \"string\" },",
+                  "      price: { type: \"number\" }",
+                  "    }",
+                  "  }",
+                  "};",
+                  "pm.test(\"Restaurant menu matches strict schema (additionalProperties: false)\", function () {",
+                  "  pm.response.to.have.jsonSchema(schema);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/restaurants/1/menu",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "restaurants",
+                "1",
+                "menu"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "04 - Menu Management",
+      "item": [
+        {
+          "name": "List menu items returns 200 OK and matches strict MenuItem schema",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "const schema = {",
+                  "  type: \"object\",",
+                  "  required: [\"data\", \"page\", \"pageSize\"],",
+                  "  additionalProperties: false,",
+                  "  properties: {",
+                  "    page: { type: \"integer\" },",
+                  "    pageSize: { type: \"integer\" },",
+                  "    data: {",
+                  "      type: \"array\",",
+                  "      minItems: 1,",
+                  "      items: {",
+                  "        type: \"object\",",
+                  "        required: [\"id\", \"restaurantId\", \"name\", \"category\", \"price\", \"priceWithVat\"],",
+                  "        additionalProperties: false,",
+                  "        properties: {",
+                  "          id: { type: \"integer\" },",
+                  "          restaurantId: { type: \"integer\" },",
+                  "          name: { type: \"string\" },",
+                  "          category: { type: \"string\" },",
+                  "          price: { type: \"number\" },",
+                  "          priceWithVat: { type: \"number\" }",
+                  "        }",
+                  "      }",
+                  "    }",
+                  "  }",
+                  "};",
+                  "pm.test(\"Menu items list matches strict schema (additionalProperties: false)\", function () {",
+                  "  pm.response.to.have.jsonSchema(schema);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/menu-items?page=1&pageSize=5",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "menu-items"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "pageSize",
+                  "value": "5"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Unverified restaurant creating menu item returns 403 Forbidden",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 403\", function () {",
+                  "  pm.response.to.have.status(403);",
+                  "});",
+                  "pm.test(\"ProblemDetails code is PERMISSION_DENIED\", function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.code).to.eql(\"PERMISSION_DENIED\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{unverifiedRestaurantToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/menu-items",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "menu-items"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Unauthorized Dish\",\n  \"category\": \"Food\",\n  \"price\": 150.0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Verified restaurant creating menu item returns 201 Created",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 201\", function () {",
+                  "  pm.response.to.have.status(201);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.test(\"Server computes 15% VAT price\", function () {",
+                  "  pm.expect(body.id).to.be.a(\"number\");",
+                  "  pm.expect(body.priceWithVat).to.eql(345);",
+                  "});",
+                  "pm.environment.set(\"createdMenuItemId\", String(body.id));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{restaurantToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/menu-items",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "menu-items"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Regression Test Tibs\",\n  \"category\": \"Meat\",\n  \"price\": 300.0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get non-existent menu item returns 404 Not Found",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 404\", function () {",
+                  "  pm.response.to.have.status(404);",
+                  "});",
+                  "pm.test(\"ProblemDetails code is MENU_ITEM_NOT_FOUND\", function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.code).to.eql(\"MENU_ITEM_NOT_FOUND\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/menu-items/9999",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "menu-items",
+                "9999"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Verified restaurant deleting created menu item returns 204 No Content",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 204\", function () {",
+                  "  pm.response.to.have.status(204);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{restaurantToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/menu-items/{{createdMenuItemId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "menu-items",
+                "{{createdMenuItemId}}"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "05 - Orders and Cross-Account Isolation",
+      "item": [
+        {
+          "name": "Place valid order returns 201 Created with server-computed pricing",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const retryCount = Number(pm.environment.get(\"_retryOrderCreate\") || 0);",
+                  "if (pm.response.code === 429 && retryCount < 2) {",
+                  "  const retryAfterSec = Number(pm.response.headers.get(\"Retry-After\") || 60);",
+                  "  const waitMs = (Math.max(1, retryAfterSec) + 1) * 1000;",
+                  "  pm.environment.set(\"_retryOrderCreate\", String(retryCount + 1));",
+                  "  pm.execution.setNextRequest(pm.info.requestName);",
+                  "  setTimeout(function () {}, waitMs);",
+                  "} else {",
+                  "  pm.environment.unset(\"_retryOrderCreate\");",
+                  "  pm.test(\"Status code is 201\", function () {",
+                  "    pm.response.to.have.status(201);",
+                  "  });",
+                  "  const body = pm.response.json();",
+                  "  pm.test(\"Server computes totalAmount (450 + 50 = 500)\", function () {",
+                  "    pm.expect(body.id).to.be.a(\"number\");",
+                  "    pm.expect(body.totalAmount).to.eql(500);",
+                  "  });",
+                  "  pm.environment.set(\"createdOrderId\", String(body.id));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{customerToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "orders"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"restaurantId\": 1,\n  \"customerName\": \"{{uniqueCustomerName}}\",\n  \"customerPhone\": \"+251911234567\",\n  \"isDelivery\": true,\n  \"deliveryAddress\": \"Cameroon St, Bole, Addis Ababa\",\n  \"items\": [\n    {\n      \"menuItemId\": 101,\n      \"quantity\": 1\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Place invalid order returns 400 Bad Request",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const retryCount = Number(pm.environment.get(\"_retryOrderInvalid\") || 0);",
+                  "if (pm.response.code === 429 && retryCount < 2) {",
+                  "  const retryAfterSec = Number(pm.response.headers.get(\"Retry-After\") || 60);",
+                  "  const waitMs = (Math.max(1, retryAfterSec) + 1) * 1000;",
+                  "  pm.environment.set(\"_retryOrderInvalid\", String(retryCount + 1));",
+                  "  pm.execution.setNextRequest(pm.info.requestName);",
+                  "  setTimeout(function () {}, waitMs);",
+                  "} else {",
+                  "  pm.environment.unset(\"_retryOrderInvalid\");",
+                  "  pm.test(\"Status code is 400\", function () {",
+                  "    pm.response.to.have.status(400);",
+                  "  });",
+                  "  pm.test(\"ProblemDetails code is VALIDATION_FAILED\", function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.code).to.eql(\"VALIDATION_FAILED\");",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{customerToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "orders"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"restaurantId\": 0,\n  \"customerName\": \"A\",\n  \"customerPhone\": \"12345\",\n  \"items\": []\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Place order for non-existent restaurant returns 404 Not Found",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const retryCount = Number(pm.environment.get(\"_retryOrderMissingRest\") || 0);",
+                  "if (pm.response.code === 429 && retryCount < 2) {",
+                  "  const retryAfterSec = Number(pm.response.headers.get(\"Retry-After\") || 60);",
+                  "  const waitMs = (Math.max(1, retryAfterSec) + 1) * 1000;",
+                  "  pm.environment.set(\"_retryOrderMissingRest\", String(retryCount + 1));",
+                  "  pm.execution.setNextRequest(pm.info.requestName);",
+                  "  setTimeout(function () {}, waitMs);",
+                  "} else {",
+                  "  pm.environment.unset(\"_retryOrderMissingRest\");",
+                  "  pm.test(\"Status code is 404\", function () {",
+                  "    pm.response.to.have.status(404);",
+                  "  });",
+                  "  pm.test(\"ProblemDetails code is RESTAURANT_NOT_FOUND\", function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.code).to.eql(\"RESTAURANT_NOT_FOUND\");",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{customerToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "orders"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"restaurantId\": 999,\n  \"customerName\": \"{{uniqueCustomerName}}\",\n  \"customerPhone\": \"+251911234567\",\n  \"isDelivery\": false,\n  \"items\": [\n    {\n      \"menuItemId\": 101,\n      \"quantity\": 1\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Place order with mismatched menu item returns 422 Unprocessable Entity",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const retryCount = Number(pm.environment.get(\"_retryOrderMismatch\") || 0);",
+                  "if (pm.response.code === 429 && retryCount < 2) {",
+                  "  const retryAfterSec = Number(pm.response.headers.get(\"Retry-After\") || 60);",
+                  "  const waitMs = (Math.max(1, retryAfterSec) + 1) * 1000;",
+                  "  pm.environment.set(\"_retryOrderMismatch\", String(retryCount + 1));",
+                  "  pm.execution.setNextRequest(pm.info.requestName);",
+                  "  setTimeout(function () {}, waitMs);",
+                  "} else {",
+                  "  pm.environment.unset(\"_retryOrderMismatch\");",
+                  "  pm.test(\"Status code is 422\", function () {",
+                  "    pm.response.to.have.status(422);",
+                  "  });",
+                  "  pm.test(\"ProblemDetails code is AMOUNT_INVALID\", function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.code).to.eql(\"AMOUNT_INVALID\");",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{customerToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "orders"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"restaurantId\": 1,\n  \"customerName\": \"{{uniqueCustomerName}}\",\n  \"customerPhone\": \"+251911234567\",\n  \"isDelivery\": false,\n  \"items\": [\n    {\n      \"menuItemId\": 201,\n      \"quantity\": 1\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Owner reads own order returns 200 OK",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const retryCount = Number(pm.environment.get(\"_retryOrderGetOwn\") || 0);",
+                  "if (pm.response.code === 429 && retryCount < 2) {",
+                  "  const retryAfterSec = Number(pm.response.headers.get(\"Retry-After\") || 60);",
+                  "  const waitMs = (Math.max(1, retryAfterSec) + 1) * 1000;",
+                  "  pm.environment.set(\"_retryOrderGetOwn\", String(retryCount + 1));",
+                  "  pm.execution.setNextRequest(pm.info.requestName);",
+                  "  setTimeout(function () {}, waitMs);",
+                  "} else {",
+                  "  pm.environment.unset(\"_retryOrderGetOwn\");",
+                  "  pm.test(\"Status code is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "  });",
+                  "  pm.test(\"Returned order matches createdOrderId\", function () {",
+                  "    pm.expect(String(pm.response.json().id)).to.eql(pm.environment.get(\"createdOrderId\"));",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{customerToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/orders/{{createdOrderId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "orders",
+                "{{createdOrderId}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Second customer reading first customer order returns 403 Forbidden",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const retryCount = Number(pm.environment.get(\"_retryOrderCrossAccount\") || 0);",
+                  "if (pm.response.code === 429 && retryCount < 2) {",
+                  "  const retryAfterSec = Number(pm.response.headers.get(\"Retry-After\") || 60);",
+                  "  const waitMs = (Math.max(1, retryAfterSec) + 1) * 1000;",
+                  "  pm.environment.set(\"_retryOrderCrossAccount\", String(retryCount + 1));",
+                  "  pm.execution.setNextRequest(pm.info.requestName);",
+                  "  setTimeout(function () {}, waitMs);",
+                  "} else {",
+                  "  pm.environment.unset(\"_retryOrderCrossAccount\");",
+                  "  pm.test(\"Status code is 403\", function () {",
+                  "    pm.response.to.have.status(403);",
+                  "  });",
+                  "  pm.test(\"ProblemDetails code is PERMISSION_DENIED\", function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.code).to.eql(\"PERMISSION_DENIED\");",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secondCustomerToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/orders/{{createdOrderId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "orders",
+                "{{createdOrderId}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Courier cancelling customer order returns 403 Forbidden",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const retryCount = Number(pm.environment.get(\"_retryOrderCourierCancel\") || 0);",
+                  "if (pm.response.code === 429 && retryCount < 2) {",
+                  "  const retryAfterSec = Number(pm.response.headers.get(\"Retry-After\") || 60);",
+                  "  const waitMs = (Math.max(1, retryAfterSec) + 1) * 1000;",
+                  "  pm.environment.set(\"_retryOrderCourierCancel\", String(retryCount + 1));",
+                  "  pm.execution.setNextRequest(pm.info.requestName);",
+                  "  setTimeout(function () {}, waitMs);",
+                  "} else {",
+                  "  pm.environment.unset(\"_retryOrderCourierCancel\");",
+                  "  pm.test(\"Status code is 403\", function () {",
+                  "    pm.response.to.have.status(403);",
+                  "  });",
+                  "  pm.test(\"ProblemDetails code is PERMISSION_DENIED\", function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.code).to.eql(\"PERMISSION_DENIED\");",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{courierToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/orders/{{createdOrderId}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "orders",
+                "{{createdOrderId}}",
+                "status"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"Cancelled\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Admin cancelling delivered order returns 409 Conflict",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const retryCount = Number(pm.environment.get(\"_retryOrderDelivered\") || 0);",
+                  "if (pm.response.code === 429 && retryCount < 2) {",
+                  "  const retryAfterSec = Number(pm.response.headers.get(\"Retry-After\") || 60);",
+                  "  const waitMs = (Math.max(1, retryAfterSec) + 1) * 1000;",
+                  "  pm.environment.set(\"_retryOrderDelivered\", String(retryCount + 1));",
+                  "  pm.execution.setNextRequest(pm.info.requestName);",
+                  "  setTimeout(function () {}, waitMs);",
+                  "} else {",
+                  "  pm.environment.unset(\"_retryOrderDelivered\");",
+                  "  pm.test(\"Status code is 409\", function () {",
+                  "    pm.response.to.have.status(409);",
+                  "  });",
+                  "  pm.test(\"ProblemDetails code is ORDER_ALREADY_DELIVERED\", function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.code).to.eql(\"ORDER_ALREADY_DELIVERED\");",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/orders/2/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "orders",
+                "2",
+                "status"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"Cancelled\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get non-existent order returns 404 Not Found",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const retryCount = Number(pm.environment.get(\"_retryOrderNotFound\") || 0);",
+                  "if (pm.response.code === 429 && retryCount < 2) {",
+                  "  const retryAfterSec = Number(pm.response.headers.get(\"Retry-After\") || 60);",
+                  "  const waitMs = (Math.max(1, retryAfterSec) + 1) * 1000;",
+                  "  pm.environment.set(\"_retryOrderNotFound\", String(retryCount + 1));",
+                  "  pm.execution.setNextRequest(pm.info.requestName);",
+                  "  setTimeout(function () {}, waitMs);",
+                  "} else {",
+                  "  pm.environment.unset(\"_retryOrderNotFound\");",
+                  "  pm.test(\"Status code is 404\", function () {",
+                  "    pm.response.to.have.status(404);",
+                  "  });",
+                  "  pm.test(\"ProblemDetails code is ORDER_NOT_FOUND\", function () {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.code).to.eql(\"ORDER_NOT_FOUND\");",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/orders/9999",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "orders",
+                "9999"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "06 - Payments",
+      "item": [
+        {
+          "name": "Process valid payment returns 200 OK",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Payment status is Completed\", function () {",
+                  "  pm.expect(pm.response.json().status).to.eql(\"Completed\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{customerToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/payment?amount=250.00",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payment"
+              ],
+              "query": [
+                {
+                  "key": "amount",
+                  "value": "250.00"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Process declined payment returns 402 Payment Required",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 402\", function () {",
+                  "  pm.response.to.have.status(402);",
+                  "});",
+                  "pm.test(\"ProblemDetails code is PAYMENT_DECLINED\", function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.code).to.eql(\"PAYMENT_DECLINED\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{customerToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/payment",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "payment"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"provider\": \"TeleBirr\",\n  \"amount\": 999999.0,\n  \"phone\": \"+251911234567\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "07 - Complaints",
+      "item": [
+        {
+          "name": "Customer submits complaint returns 201 Created without AI output",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 201\", function () {",
+                  "  pm.response.to.have.status(201);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.test(\"Customer complaint response omits classification\", function () {",
+                  "  pm.expect(body.id).to.be.a(\"number\");",
+                  "  pm.expect(body).to.not.have.property(\"classification\");",
+                  "});",
+                  "pm.environment.set(\"createdComplaintId\", String(body.id));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{customerToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/complaints",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "complaints"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"orderId\": 1,\n  \"description\": \"Order arrived cold after long wait.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Second customer reading first customer complaint returns 403 Forbidden",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 403\", function () {",
+                  "  pm.response.to.have.status(403);",
+                  "});",
+                  "pm.test(\"ProblemDetails code is PERMISSION_DENIED\", function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.code).to.eql(\"PERMISSION_DENIED\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{secondCustomerToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/complaints/{{createdComplaintId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "complaints",
+                "{{createdComplaintId}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get non-existent complaint returns 404 Not Found",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 404\", function () {",
+                  "  pm.response.to.have.status(404);",
+                  "});",
+                  "pm.test(\"ProblemDetails code is COMPLAINT_NOT_FOUND\", function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body.code).to.eql(\"COMPLAINT_NOT_FOUND\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{customerToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/complaints/9999",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "complaints",
+                "9999"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Admin reads complaint returns 200 OK",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status code is 200\", function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Returned complaint matches createdComplaintId\", function () {",
+                  "  pm.expect(String(pm.response.json().id)).to.eql(pm.environment.get(\"createdComplaintId\"));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/complaints/{{createdComplaintId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "complaints",
+                "{{createdComplaintId}}"
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}

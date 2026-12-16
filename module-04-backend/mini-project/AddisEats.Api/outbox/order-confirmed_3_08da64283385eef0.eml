@@ -1,0 +1,52 @@
+From: Addis Eats <no-reply@addiseats.et>
+To: customer.1797401916022-6407@addiseats.et
+Subject: Order #3 Confirmed - Addis Eats
+Date: Wed, 16 Dec 2026 06:18:40 GMT
+Message-ID: <06a57d40fe0544d2a65304ac7c115efe@addiseats.et>
+X-Idempotency-Key: order-confirmed:3
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="addiseats-alt-a4c957b3a51145bca58e678a0c545c60"
+
+--addiseats-alt-a4c957b3a51145bca58e678a0c545c60
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+
+Order confirmed
+    dear: Customer 1797401916022-6407
+
+    Your Addis Eats order hS BEEN COnfirmed
+    Order reference 3
+    order time: 2026-12-16 09:18 EAT
+    total: ETB 500.00
+
+thank you for choosing Addis Eats
+    
+
+--addiseats-alt-a4c957b3a51145bca58e678a0c545c60
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: 8bit
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>order conformation</title>
+</head>
+<body>
+    <h2>order confirmed</h2>
+    <p>hi Customer 1797401916022-6407</p>
+    <p>thank you for your order</p>
+    <p>order reference 3</p>
+    <p>total: ETB 500.00</p>
+    <p>order time: 2026-12-16 09:18 EAT</p>
+
+    <h2></h2>
+    
+
+    
+</body>
+</html>
+
+--addiseats-alt-a4c957b3a51145bca58e678a0c545c60--
