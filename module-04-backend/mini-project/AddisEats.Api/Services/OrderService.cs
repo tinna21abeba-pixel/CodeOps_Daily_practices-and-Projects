@@ -63,7 +63,11 @@ public class OrderService : IOrderService
     public Result<Order> GetById(int id)
     {
         _logger.LogDebug("Fetching order {OrderId}", id);
-        var order = _orders.FirstOrDefault(o => o.Id == id);
+        Order? order;
+        lock (_orders)
+        {
+            order = _orders.FirstOrDefault(o => o.Id == id);
+        }
         if (order == null)
         {
             _logger.LogWarning("Order {OrderId} was not found", id);
@@ -75,8 +79,11 @@ public class OrderService : IOrderService
 
     public IEnumerable<Order> GetAll()
     {
-        _logger.LogDebug("Fetching all orders; current count is {OrderCount}", _orders.Count);
-        return _orders;
+        lock (_orders)
+        {
+            _logger.LogDebug("Fetching all orders; current count is {OrderCount}", _orders.Count);
+            return _orders.ToList();
+        }
     }
 
     public Result<Order> Place(CreateOrderRequest request, Guid customerId)
@@ -155,26 +162,30 @@ public class OrderService : IOrderService
         decimal tip = request.TipEtb ?? 0m;
         decimal totalEtb = itemsTotal + deliveryFee + tip;
 
-        int nextId = _orders.Count > 0 ? _orders.Max(o => o.Id) + 1 : 1;
-        var order = new Order
+        Order order;
+        lock (_orders)
         {
-            Id = nextId,
-            CustomerId = customerId,
-            RestaurantId = request.RestaurantId,
-            CustomerName = request.CustomerName,
-            CustomerPhone = request.CustomerPhone,
-            DeliveryAddress = request.DeliveryAddress,
-            IsDelivery = request.IsDelivery,
-            DeliveryFee = deliveryFee,
-            TipEtb = request.TipEtb,
-            Items = orderItems,
-            TotalAmount = totalEtb,
-            Status = OrderStatus.Pending,
-            SpecialInstructions = request.SpecialInstructions,
-            CreatedAt = DateTime.UtcNow
-        };
+            int nextId = _orders.Count > 0 ? _orders.Max(o => o.Id) + 1 : 1;
+            order = new Order
+            {
+                Id = nextId,
+                CustomerId = customerId,
+                RestaurantId = request.RestaurantId,
+                CustomerName = request.CustomerName,
+                CustomerPhone = request.CustomerPhone,
+                DeliveryAddress = request.DeliveryAddress,
+                IsDelivery = request.IsDelivery,
+                DeliveryFee = deliveryFee,
+                TipEtb = request.TipEtb,
+                Items = orderItems,
+                TotalAmount = totalEtb,
+                Status = OrderStatus.Pending,
+                SpecialInstructions = request.SpecialInstructions,
+                CreatedAt = DateTime.UtcNow
+            };
 
-        _orders.Add(order);
+            _orders.Add(order);
+        }
         _logger.LogInformation(
             "Order {OrderId} placed for restaurant {RestaurantId} with {ItemCount} items totaling {TotalAmount} ETB",
             order.Id,
@@ -186,26 +197,29 @@ public class OrderService : IOrderService
 
     public Result<Order> UpdateStatus(int id, OrderStatus status)
     {
-        var order = _orders.FirstOrDefault(o => o.Id == id);
-        if (order == null)
+        lock (_orders)
         {
-            _logger.LogWarning("Cannot update status: order {OrderId} was not found", id);
-            return Result<Order>.Failure(Error.OrderNotFound(id));
-        }
+            var order = _orders.FirstOrDefault(o => o.Id == id);
+            if (order == null)
+            {
+                _logger.LogWarning("Cannot update status: order {OrderId} was not found", id);
+                return Result<Order>.Failure(Error.OrderNotFound(id));
+            }
 
-        if (order.Status == OrderStatus.Delivered && status == OrderStatus.Cancelled)
-        {
-            _logger.LogWarning("Cannot cancel order {OrderId}: already delivered", id);
-            return Result<Order>.Failure(Error.OrderAlreadyDelivered(id));
-        }
+            if (order.Status == OrderStatus.Delivered && status == OrderStatus.Cancelled)
+            {
+                _logger.LogWarning("Cannot cancel order {OrderId}: already delivered", id);
+                return Result<Order>.Failure(Error.OrderAlreadyDelivered(id));
+            }
 
-        var previousStatus = order.Status;
-        order.Status = status;
-        _logger.LogInformation(
-            "Order {OrderId} status updated from {PreviousStatus} to {NewStatus}",
-            order.Id,
-            previousStatus,
-            order.Status);
-        return Result<Order>.Success(order);
+            var previousStatus = order.Status;
+            order.Status = status;
+            _logger.LogInformation(
+                "Order {OrderId} status updated from {PreviousStatus} to {NewStatus}",
+                order.Id,
+                previousStatus,
+                order.Status);
+            return Result<Order>.Success(order);
+        }
     }
 }

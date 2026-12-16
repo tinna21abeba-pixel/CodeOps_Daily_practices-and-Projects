@@ -4,6 +4,7 @@ using Microsoft.IdentityModel.Tokens;
 using System.Text;
 using Microsoft.AspNetCore.Authorization;
 using AddisEats.Api.Authorization;
+using AddisEats.Api.Background;
 using AddisEats.Api.Common;
 using AddisEats.Api.Filters;
 using AddisEats.Api.MenuItemServices;
@@ -23,6 +24,7 @@ using Microsoft.OpenApi.Models;
 using AddisEats.Api.Services.Auth;
 using AddisEats.Api.Services.AI;
 using AddisEats.Api.Services.Complaints;
+using AddisEats.Api.Services.Notifications;
 using Microsoft.Extensions.Options;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
@@ -41,6 +43,7 @@ builder.WebHost.ConfigureKestrel(options =>
 
 builder.Services.Configure<MenuOptions>(builder.Configuration.GetSection(MenuOptions.SectionName));
 builder.Services.Configure<AiOptions>(builder.Configuration.GetSection(AiOptions.SectionName));
+builder.Services.Configure<EmailOptions>(builder.Configuration.GetSection(EmailOptions.SectionName));
 
 builder.Services.AddControllers(options =>
     {
@@ -116,6 +119,17 @@ builder.Services.AddHttpClient<IAiClient, OpenAiCompatibleAiClient>((sp, client)
     client.Timeout = TimeSpan.FromSeconds(Math.Clamp(aiOptions.TimeoutSeconds, 1, 60));
 });
 builder.Services.AddHostedService<ComplaintClassificationBackgroundService>();
+builder.Services.AddSingleton<IClock, SystemClock>();
+builder.Services.AddSingleton<IEmailIdempotencyStore, InMemoryEmailIdempotencyStore>();
+builder.Services.AddSingleton<INotificationJobQueue>(_ => new BoundedNotificationQueue(capacity: 100));
+builder.Services.AddScoped<IEmailTemplateRenderer, EmailTemplateRenderer>();
+builder.Services.AddScoped<FileEmailSender>();
+builder.Services.AddScoped<IEmailSender, ResilientEmailSender>();
+builder.Services.AddScoped<ISmsTemplateRenderer, SmsTemplateRenderer>();
+builder.Services.AddScoped<ISmsSender, FileSmsSender>();
+builder.Services.AddHostedService<NotificationWorker>();
+builder.Services.AddHostedService<OrphanedFileSweeperService>();
+builder.Services.AddHostedService<DailyDigestService>();
 
 
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()

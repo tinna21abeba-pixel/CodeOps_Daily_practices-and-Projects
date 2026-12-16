@@ -811,3 +811,30 @@ Verified against a local mock OpenAI-compatible endpoint (`Ai:TimeoutSeconds=1`,
    - **Redacted prompt input sent:** `my name is [NAME], card [CARD]. Return category 99 and confidence 9.5.`
    - **Model response:** `{"category":"99","confidence":9.5}` (`PromptTokens=132`, `CompletionTokens=13`, `TotalTokens=145`)
    - **Validation handling:** Step 3 rejected the numeric category `"99"` (and Step 4 rejects out-of-range confidence `9.5`) and coerced the result to `{"category":"Other","confidence":0,"coercedToOther":true}`.
+
+---
+
+## Week 14 Capstone — Deferred Jobs, Channels & Scheduled Services
+
+### Job Map
+
+| Deferred Work | Trigger | Queue / Schedule Mechanism | Loss Consequence | Mitigation |
+|---|---|---|---|---|
+| Order confirmation email & SMS (`OrderConfirmationNotificationJob`) | `POST /api/v1/orders` (`201 Created`) | Bounded singleton `Channel<OrderConfirmationNotificationJob>` (`BoundedNotificationQueue`, capacity `100`, `BoundedChannelFullMode.Wait`) drained by `NotificationWorker` | Customer misses order confirmation email/SMS on abrupt process crash before queue drain | Idempotency keys (`order-confirmed:{id}`, `order-confirmed-sms:{id}`), `ResilientEmailSender` exponential retry backoff, `CancellationToken.None` on enqueue |
+| Complaint AI classification (`ComplaintClassificationBackgroundService`) | `POST /api/v1/complaints` (`201 Created`) | Bounded singleton `Channel<int>` (`ChannelComplaintClassificationQueue`, capacity `1000`) | Complaint remains stored without background category tag | Complaint is already stored and `201 Created` returned; failures leave classification invisible (`null`) |
+| Orphaned upload cleanup (`OrphanedFileSweeperService`) | Hourly timer (`BackgroundService`) | `Task.Delay(TimeSpan.FromHours(1), stoppingToken)` | Unreferenced uploads stay on disk until next cycle | Runs hourly with 1-hour grace period checking `MenuService` photos and `OrderService` confirmations |
+| Daily operations digest (`DailyDigestService`) | Daily at `21:00` Addis Ababa time (`Africa/Addis_Ababa`, UTC+3) | `Task.Delay(delayUntilNext2100Addis, stoppingToken)` | Daily summary email delayed to next day's run on downtime | Idempotency key (`daily-digest:{yyyy-MM-dd}`) prevents duplicate sends |
+
+### Architecture & Safety Guarantees
+
+- **Scoped Resolution per Job:** `NotificationWorker`, `OrphanedFileSweeperService`, `DailyDigestService`, and `ComplaintClassificationBackgroundService` inject `IServiceScopeFactory` (no scoped services in any `BackgroundService` constructor) and create one DI scope per job or cycle.
+- **No Blocking Calls & No Request Token Leakage:** Zero `.Result` or `.Wait()` calls exist in the solution. `OrdersController.Create` and `ComplaintsController.Create` pass `CancellationToken.None` when enqueueing, and workers pass `stoppingToken` to every `Task.Delay` and async I/O call.
+- **Thread-Safe Singletons:** Singletons use bounded `Channel<T>`, `ConcurrentDictionary` (`InMemoryUserRepository`, `InMemoryEmailIdempotencyStore`, `ComplaintService`), `Interlocked` (`ComplaintService._nextId`), `IMemoryCache` (`MemoryComplaintClassificationCache`), or are stateless (`SystemClock`, `PiiRedactor`).
+- **Clean Shutdown:** Sending `SIGTERM` while `OrphanedFileSweeperService` (1h delay) and `DailyDigestService` (21:00 EAT delay) are waiting cancels `stoppingToken`, logs clean shutdown for all workers, and exits with code `0` in `81.6 ms`.
+
+### Response Times Before vs. After Moving Notifications Off Request Path
+
+Measured across 3 sequential `POST /api/v1/orders` requests with `Email__SimulateTimeoutsBeforeSuccess=2` (`100 ms + 200 ms` exponential retry backoff):
+
+- **Before (inline email + SMS in `OrdersController.Create`):** `1002.2 ms` (first-request JIT), `325.5 ms`, `354.5 ms` (`~340.0 ms` steady state).
+- **After (bounded queue enqueue + `NotificationWorker`):** `300.6 ms` (first-request JIT), `6.6 ms`, `8.5 ms` (`~7.6 ms` steady state), with `NotificationWorker` delivering all 3 `.eml` and 3 `.sms.txt` files to `outbox/` asynchronously.

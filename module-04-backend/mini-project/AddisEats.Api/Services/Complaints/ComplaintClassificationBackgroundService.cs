@@ -25,45 +25,51 @@ public sealed class ComplaintClassificationBackgroundService : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        await foreach (var complaintId in _queue.DequeueAllAsync(stoppingToken))
+        try
         {
-            if (!_options.CurrentValue.Enabled)
+            await foreach (var complaintId in _queue.DequeueAllAsync(stoppingToken))
             {
-                continue;
-            }
-
-            try
-            {
-                using var scope = _scopeFactory.CreateScope();
-                var complaintService = scope.ServiceProvider.GetRequiredService<IComplaintService>();
-                var classificationService = scope.ServiceProvider.GetRequiredService<IComplaintClassificationService>();
-
-                var complaintResult = complaintService.GetById(complaintId);
-                if (complaintResult.IsFailure || complaintResult.Value is null)
+                if (!_options.CurrentValue.Enabled)
                 {
                     continue;
                 }
 
-                var result = await classificationService.ClassifyAsync(
-                    complaintResult.Value.Description,
-                    stoppingToken);
-
-                if (result.IsSuccess && result.Value is not null)
+                try
                 {
-                    complaintService.TryAttachClassification(complaintId, result.Value);
+                    using var scope = _scopeFactory.CreateScope();
+                    var complaintService = scope.ServiceProvider.GetRequiredService<IComplaintService>();
+                    var classificationService = scope.ServiceProvider.GetRequiredService<IComplaintClassificationService>();
+
+                    var complaintResult = complaintService.GetById(complaintId);
+                    if (complaintResult.IsFailure || complaintResult.Value is null)
+                    {
+                        continue;
+                    }
+
+                    var result = await classificationService.ClassifyAsync(
+                        complaintResult.Value.Description,
+                        stoppingToken);
+
+                    if (result.IsSuccess && result.Value is not null)
+                    {
+                        complaintService.TryAttachClassification(complaintId, result.Value);
+                    }
+                }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(
+                        "Background classification failed for ComplaintId {ComplaintId}: {ExceptionType}",
+                        complaintId,
+                        ex.GetType().Name);
                 }
             }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                break;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(
-                    "Background classification failed for ComplaintId {ComplaintId}: {ExceptionType}",
-                    complaintId,
-                    ex.GetType().Name);
-            }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
         }
     }
 }
